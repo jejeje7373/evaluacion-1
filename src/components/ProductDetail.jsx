@@ -94,8 +94,12 @@ export default function ProductDetail({
     );
   }
 
+  const tieneStockDefinido = producto.stock !== undefined && producto.stock !== null && producto.stock !== '';
+  const maxStock = tieneStockDefinido ? Math.min(Math.max(0, Number(producto.stock) || 0), 1000) : 1000;
+  const sinStock = tieneStockDefinido && maxStock <= 0;
+
   const handleIncrement = () => {
-    if (cantidad < producto.stock) {
+    if (cantidad < maxStock) {
       setCantidad(prev => prev + 1);
     }
   };
@@ -107,6 +111,7 @@ export default function ProductDetail({
   };
 
   const handleAgregar = () => {
+    if (sinStock) return;
     if (onAddToCart) {
       onAddToCart(producto, cantidad);
     }
@@ -352,7 +357,7 @@ export default function ProductDetail({
                       className="btn btn-outline-secondary" 
                       type="button" 
                       onClick={handleIncrement}
-                      disabled={cantidad >= producto.stock}
+                      disabled={sinStock || cantidad >= maxStock}
                       aria-label="Aumentar cantidad"
                     >
                       <i className="bi bi-plus-lg"></i>
@@ -370,7 +375,7 @@ export default function ProductDetail({
                   <motion.button 
                     className="btn btn-success btn-lg w-100 d-flex align-items-center justify-content-center shadow-sm"
                     onClick={handleAgregar}
-                    disabled={producto.stock === 0}
+                    disabled={sinStock}
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                     data-testid="detail-btn-add-cart"

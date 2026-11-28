@@ -4,7 +4,16 @@
  */
 export function calcularEstadisticasDetalladas({ productos = [], ordenes = [], dashboardStats = null }) {
   const ordenesActivas = Array.isArray(ordenes)
-    ? ordenes.filter(o => (o.estado || 'CONFIRMADA') !== 'CANCELADA')
+    ? ordenes.filter((o) => {
+        if (String(o?.estado || 'CONFIRMADA').toUpperCase() === 'CANCELADA') return false;
+        if (Array.isArray(o?.detalles) && o.detalles.length > 0) {
+          const todasCanceladas = o.detalles.every(
+            (d) => String(d?.estadoDetalle || '').toUpperCase() === 'CANCELADA'
+          );
+          if (todasCanceladas) return false;
+        }
+        return true;
+      })
     : [];
 
   const ingresosCalculados = ordenesActivas.reduce((acc, o) => acc + (Number(o.total) || 0), 0);
@@ -13,6 +22,9 @@ export function calcularEstadisticasDetalladas({ productos = [], ordenes = [], d
 
   ordenesActivas.forEach((orden) => {
     (orden.detalles || []).forEach((det) => {
+      if (String(det?.estadoDetalle || '').toUpperCase() === 'CANCELADA') {
+        return;
+      }
       const codigo = det.codigoProducto || 'SIN-COD';
       const cantidad = Number(det.cantidad) || 0;
       const precioUnit = Number(det.precioUnitario) || 0;
@@ -35,10 +47,12 @@ export function calcularEstadisticasDetalladas({ productos = [], ordenes = [], d
   const detalleBackendMap = new Map();
   if (Array.isArray(dashboardStats?.detalleProductos)) {
     dashboardStats.detalleProductos.forEach((d) => {
-      if (d?.codigo) detalleBackendMap.set(d.codigo, d);
+      const cod = d?.codigo || d?.codigoProducto;
+      if (cod) detalleBackendMap.set(cod, d);
     });
   }
 
+  const hayOrdenesCargadas = Array.isArray(ordenes) && ordenes.length > 0;
   const codigosVistos = new Set();
   const detalleProductos = [];
 
@@ -52,10 +66,10 @@ export function calcularEstadisticasDetalladas({ productos = [], ordenes = [], d
     );
     const cantidadVendida = localVenta
       ? localVenta.cantidadVendida
-      : (Number(backRow?.cantidadVendida) || 0);
+      : (hayOrdenesCargadas ? 0 : (Number(backRow?.cantidadVendida) || 0));
     const ingresos = localVenta
       ? localVenta.ingresos
-      : (Number(backRow?.ingresos) || 0);
+      : (hayOrdenesCargadas ? 0 : (Number(backRow?.ingresos) || 0));
     const tasaConversion = visualizaciones > 0
       ? Number(((cantidadVendida / visualizaciones) * 100).toFixed(2))
       : 0;
@@ -131,7 +145,9 @@ export function calcularEstadisticasDetalladas({ productos = [], ordenes = [], d
 }
 
 const escaparCsv = (val) => {
-  const txt = String(val ?? '').replace(/"/g, '""');
+  const raw = String(val ?? '');
+  const seguro = /^\s*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const txt = seguro.replace(/"/g, '""');
   return `"${txt}"`;
 };
 

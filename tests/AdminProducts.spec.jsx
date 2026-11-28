@@ -6,6 +6,7 @@ import { setupTestContainer, cleanupTestContainer, render, fireClick, fireChange
 describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Karma)', () => {
   let container;
   let mockProductos;
+  let mockAdminUser;
   let mockOnAddProduct;
   let mockOnUpdateProduct;
   let mockOnDeleteProduct;
@@ -14,6 +15,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
 
   beforeEach(() => {
     container = setupTestContainer();
+    mockAdminUser = { id: 1, nombre: 'Admin', email: 'admin@huertohogar.cl', rol: 'ADMIN' };
 
     mockProductos = [
       {
@@ -54,6 +56,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('1. [READ] Debe renderizar la tabla con todos los productos registrados', () => {
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -75,6 +78,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('2. [CREATE - Validación] Debe exigir campos obligatorios y mostrar errores en el DOM', () => {
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -101,6 +105,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('3. [CREATE - Validación] Debe rechazar códigos duplicados', () => {
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -125,6 +130,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('4. [CREATE - Éxito] Debe crear un nuevo producto e invocar onAddProduct con sus datos', () => {
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -162,6 +168,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('5. [UPDATE] Debe precargar el formulario al pulsar Editar y guardar con onUpdateProduct', () => {
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -198,6 +205,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
 
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -217,6 +225,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('7. [FILTER / SEARCH] Debe filtrar reactivamente las filas de la tabla por texto', () => {
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -236,9 +245,11 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
     expect(rowFR001).toBeNull(); // Se ocultó por filtro
   });
 
-  it('8. Debe invocar onResetDefaults al pulsar Restablecer Catálogo', () => {
+  it('8. Debe invocar onResetDefaults al pulsar Restablecer Catálogo previa confirmación', async () => {
+    spyOn(window, 'confirm').and.returnValue(true);
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -250,7 +261,9 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
 
     const btnReset = container.querySelector('[data-testid="btn-reset-defaults"]');
     fireClick(btnReset);
+    await new Promise(r => setTimeout(r, 10));
 
+    expect(window.confirm).toHaveBeenCalled();
     expect(mockOnResetDefaults).toHaveBeenCalledTimes(1);
   });
 
@@ -336,6 +349,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('11. [VALIDACIÓN 5ª REGIÓN] Debe rechazar orígenes de otra región o país y pedir intentar de nuevo', () => {
     render(
       <AdminProducts 
+        currentUser={mockAdminUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -363,8 +377,8 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
 
   it('12. [ROL VENDEDOR + VISUALIZACIONES] Debe mostrar visualizaciones totales, desglose por producto y ocultar usuarios', () => {
     const productosConVistas = [
-      { ...mockProductos[0], atributo: 'San Felipe, V Región', visualizaciones: 120 },
-      { ...mockProductos[1], atributo: 'Limache, V Región', visualizaciones: 80 }
+      { ...mockProductos[0], atributo: 'San Felipe, V Región', visualizaciones: 120, vendedorEmail: 'vendedor@huertohogar.cl' },
+      { ...mockProductos[1], atributo: 'Limache, V Región', visualizaciones: 80, vendedorEmail: 'vendedor@huertohogar.cl' }
     ];
     const mockOrdenes = [
       {
@@ -379,7 +393,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
 
     render(
       <AdminProducts
-        currentUser={{ nombre: 'Matías Rojas', rol: 'VENDEDOR' }}
+        currentUser={{ id: 8, nombre: 'Matías Rojas', email: 'vendedor@huertohogar.cl', rol: 'VENDEDOR' }}
         productos={productosConVistas}
         ordenes={mockOrdenes}
         onAddProduct={mockOnAddProduct}
@@ -394,6 +408,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
     expect(container.querySelector('[data-testid="tab-ventas"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="tab-reportes"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="tab-usuarios"]')).toBeNull();
+    expect(container.querySelector('[data-testid="tab-categorias"]')).toBeNull();
 
     // En la tabla de productos aparece badge de visualizaciones y no hay botón Borrar para VENDEDOR
     expect(container.querySelector('[data-testid="product-views-FR001"]').textContent).toContain('120');
@@ -409,8 +424,8 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
 
   it('13. [DESCARGA DETALLADA] Debe generar estadísticas detalladas en CSV con visualizaciones, ventas e historial', () => {
     const productosConVistas = [
-      { ...mockProductos[0], atributo: 'Quillota, V Región', visualizaciones: 100 },
-      { ...mockProductos[1], atributo: 'Olmué, V Región', visualizaciones: 50 }
+      { ...mockProductos[0], atributo: 'Quillota, V Región', visualizaciones: 100, vendedorEmail: 'vendedor@huertohogar.cl' },
+      { ...mockProductos[1], atributo: 'Olmué, V Región', visualizaciones: 50, vendedorEmail: 'vendedor@huertohogar.cl' }
     ];
     const mockOrdenes = [
       {
@@ -442,7 +457,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
     spyOn(URL, 'revokeObjectURL').and.stub();
     render(
       <AdminProducts
-        currentUser={{ nombre: 'Matías Vendedor', rol: 'VENDEDOR' }}
+        currentUser={{ id: 8, nombre: 'Matías Vendedor', email: 'vendedor@huertohogar.cl', rol: 'VENDEDOR' }}
         productos={productosConVistas}
         ordenes={mockOrdenes}
         onAddProduct={mockOnAddProduct}
@@ -455,6 +470,278 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
     fireClick(container.querySelector('[data-testid="tab-ventas"]'));
     fireClick(container.querySelector('[data-testid="btn-download-stats-csv"]'));
     expect(URL.createObjectURL).toHaveBeenCalled();
+  });
+
+  it('14. [FAIL-CLOSED] Debe renderizar respaldo 403 sin pestañas cuando currentUser es null o CLIENTE', () => {
+    render(
+      <AdminProducts
+        currentUser={null}
+        productos={mockProductos}
+        onAddProduct={mockOnAddProduct}
+        onUpdateProduct={mockOnUpdateProduct}
+        onDeleteProduct={mockOnDeleteProduct}
+        onResetDefaults={mockOnResetDefaults}
+        onExitAdmin={mockOnExitAdmin}
+      />
+    );
+    expect(container.querySelector('[data-testid="admin-forbidden-fallback"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="admin-panel"]')).toBeNull();
+
+    render(
+      <AdminProducts
+        currentUser={{ id: 5, nombre: 'Cliente', email: 'cliente@huertohogar.cl', rol: 'CLIENTE' }}
+        productos={mockProductos}
+        onAddProduct={mockOnAddProduct}
+        onUpdateProduct={mockOnUpdateProduct}
+        onDeleteProduct={mockOnDeleteProduct}
+        onResetDefaults={mockOnResetDefaults}
+        onExitAdmin={mockOnExitAdmin}
+      />
+    );
+    expect(container.querySelector('[data-testid="admin-forbidden-fallback"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="admin-panel"]')).toBeNull();
+  });
+
+  it('15. [AISLAMIENTO VENDEDOR Y SEPARACIÓN ADMIN] VENDEDOR solo ve sus productos por vendedorEmail y ADMIN no ve tab-ventas', () => {
+    const productosMixtos = [
+      { ...mockProductos[0], vendedorEmail: 'vendedor@huertohogar.cl' },
+      { ...mockProductos[1], vendedorEmail: 'otro@huertohogar.cl' }
+    ];
+
+    render(
+      <AdminProducts
+        currentUser={{ id: 8, nombre: 'Matías', email: 'vendedor@huertohogar.cl', rol: 'VENDEDOR' }}
+        productos={productosMixtos}
+        onAddProduct={mockOnAddProduct}
+        onUpdateProduct={mockOnUpdateProduct}
+        onDeleteProduct={mockOnDeleteProduct}
+        onResetDefaults={mockOnResetDefaults}
+        onExitAdmin={mockOnExitAdmin}
+      />
+    );
+    expect(container.querySelector('[data-testid="admin-row-FR001"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="admin-row-VR001"]')).toBeNull();
+    expect(container.querySelector('[data-testid="tab-productos"]').textContent).toContain('(1)');
+
+    render(
+      <AdminProducts
+        currentUser={mockAdminUser}
+        productos={productosMixtos}
+        onAddProduct={mockOnAddProduct}
+        onUpdateProduct={mockOnUpdateProduct}
+        onDeleteProduct={mockOnDeleteProduct}
+        onResetDefaults={mockOnResetDefaults}
+        onExitAdmin={mockOnExitAdmin}
+      />
+    );
+    expect(container.querySelector('[data-testid="tab-ventas"]')).toBeNull();
+    expect(container.querySelector('[data-testid="tab-categorias"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="tab-usuarios"]')).not.toBeNull();
+  });
+
+  it('16. [USUARIOS FASE 1] No permite asignar VENDEDOR ni promover VENDEDOR/historialVendedor a ADMIN y omite role/rol/password vacío en PUT de VENDEDOR', async () => {
+    const mockOnUpdateUser = jasmine.createSpy('onUpdateUser').and.resolveTo({});
+    const mockUsuarios = [
+      { id: 10, nombre: 'Pedro Vendedor', email: 'vend@h.cl', rol: 'VENDEDOR', role: 'VENDEDOR', activo: true, historialVendedor: true },
+      { id: 11, nombre: 'Luis ExVendedor', email: 'ex@h.cl', rol: 'CLIENTE', role: 'CLIENTE', activo: true, historialVendedor: true }
+    ];
+
+    render(
+      <AdminProducts
+        currentUser={mockAdminUser}
+        productos={mockProductos}
+        usuarios={mockUsuarios}
+        onUpdateUser={mockOnUpdateUser}
+        onAddProduct={mockOnAddProduct}
+        onUpdateProduct={mockOnUpdateProduct}
+        onDeleteProduct={mockOnDeleteProduct}
+        onResetDefaults={mockOnResetDefaults}
+        onExitAdmin={mockOnExitAdmin}
+      />
+    );
+
+    fireClick(container.querySelector('[data-testid="tab-usuarios"]'));
+
+    const roleSelect = container.querySelector('[data-testid="select-user-role"]');
+    const optionValues = Array.from(roleSelect.querySelectorAll('option')).map(o => o.value);
+    expect(optionValues).not.toContain('VENDEDOR');
+
+    expect(container.querySelector('[data-testid="btn-grant-admin-10"]')).toBeNull();
+    expect(container.querySelector('[data-testid="btn-grant-admin-11"]')).toBeNull();
+    expect(container.querySelector('[data-testid="badge-no-admin-10"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="badge-no-admin-11"]')).not.toBeNull();
+
+    // Editar VENDEDOR existente
+    fireClick(container.querySelector('[data-testid="btn-edit-user-10"]'));
+    expect(container.querySelector('[data-testid="select-user-role"]').disabled).toBe(true);
+    fireChange(container.querySelector('[data-testid="input-user-nombre"]'), 'Pedro Editado');
+    fireSubmit(container.querySelector('[data-testid="user-form"]'));
+    await new Promise(r => setTimeout(r, 20));
+
+    expect(mockOnUpdateUser).toHaveBeenCalledTimes(1);
+    const payload = mockOnUpdateUser.calls.mostRecent().args[1];
+    expect(payload.nombre).toBe('Pedro Editado');
+    expect(payload.role).toBeUndefined();
+    expect(payload.rol).toBeUndefined();
+    expect(payload.password).toBeUndefined();
+  });
+
+  it('17. [ÓRDENES FASE 2] Usa estadoPropio, muestra PARCIAL cuando difiere, bloquea ENTREGADA/CANCELADA y omite botón eliminar', async () => {
+    const mockOnUpdateOrderStatus = jasmine.createSpy('onUpdateOrderStatus').and.resolveTo({});
+    const ordenes = [
+      {
+        id: 501,
+        nombreCliente: 'Ana',
+        emailCliente: 'ana@h.cl',
+        regionDestino: 'RM',
+        comunaDestino: 'Santiago',
+        total: 3000,
+        estado: 'PARCIAL',
+        detalles: [{ codigoProducto: 'FR001', nombreProducto: 'Manzanas', cantidad: 2, estadoDetalle: 'CONFIRMADA' }]
+      },
+      {
+        id: 502,
+        nombreCliente: 'Beto',
+        emailCliente: 'beto@h.cl',
+        regionDestino: 'RM',
+        comunaDestino: 'Maipú',
+        total: 1200,
+        estado: 'ENTREGADA',
+        detalles: [{ codigoProducto: 'FR001', nombreProducto: 'Manzanas', cantidad: 1, estadoDetalle: 'ENTREGADA' }]
+      }
+    ];
+
+    render(
+      <AdminProducts
+        currentUser={{ id: 8, nombre: 'Matías', email: 'vendedor@huertohogar.cl', rol: 'VENDEDOR' }}
+        productos={[{ ...mockProductos[0], vendedorEmail: 'vendedor@huertohogar.cl' }]}
+        ordenes={ordenes}
+        onUpdateOrderStatus={mockOnUpdateOrderStatus}
+        onAddProduct={mockOnAddProduct}
+        onUpdateProduct={mockOnUpdateProduct}
+        onDeleteProduct={mockOnDeleteProduct}
+        onResetDefaults={mockOnResetDefaults}
+        onExitAdmin={mockOnExitAdmin}
+      />
+    );
+
+    fireClick(container.querySelector('[data-testid="tab-ventas"]'));
+
+    const select501 = container.querySelector('[data-testid="select-order-status-501"]');
+    const select502 = container.querySelector('[data-testid="select-order-status-502"]');
+    expect(select501.value).toBe('CONFIRMADA');
+    expect(select501.disabled).toBe(false);
+    expect(container.querySelector('[data-testid="order-partial-badge-501"]')).not.toBeNull();
+    expect(select502.disabled).toBe(true);
+
+    fireChange(select501, 'PREPARANDO');
+    await new Promise(r => setTimeout(r, 20));
+    expect(mockOnUpdateOrderStatus).toHaveBeenCalledWith(501, 'PREPARANDO');
+    expect(container.querySelector('[data-testid="order-row-501"] .bi-trash')).toBeNull();
+  });
+
+  it('18. [CSV FORMULA INJECTION] Neutraliza celdas iniciadas con =, +, -, @ y excluye órdenes CANCELADA', () => {
+    const productosConFormula = [
+      {
+        ...mockProductos[0],
+        nombre: '=HYPERLINK("http://evil.example","Click")',
+        atributo: '+Quillota, V Región',
+        visualizaciones: 10
+      }
+    ];
+    const ordenes = [
+      {
+        id: 300,
+        nombreCliente: '@atacante',
+        emailCliente: '-evil@h.cl',
+        regionDestino: 'RM',
+        comunaDestino: 'Santiago',
+        estado: 'CANCELADA',
+        total: 9999,
+        detalles: [{ codigoProducto: 'FR001', nombreProducto: 'Manzanas', cantidad: 3, precioUnitario: 1200 }]
+      }
+    ];
+
+    const stats = calcularEstadisticasDetalladas({ productos: productosConFormula, ordenes });
+    expect(stats.totalOrdenes).toBe(0);
+    expect(stats.totalUnidadesVendidas).toBe(0);
+
+    const csv = generarCsvEstadisticasDetalladas(stats, '=ADMIN()');
+    expect(csv).toContain('"\'=ADMIN()"');
+    expect(csv).toContain('"\'=HYPERLINK(""http://evil.example"",""Click"")"');
+    expect(csv).toContain('"\'+Quillota, V Región"');
+  });
+
+  it('19. [ESTADÍSTICAS: BACKROW OBSOLETO Y LÍNEA CANCELADA EN PARCIAL] Suprime respaldo obsoleto si todas las órdenes están CANCELADA y excluye líneas CANCELADA en orden PARCIAL', () => {
+    const ordenesSoloCanceladas = [
+      {
+        id: 400,
+        nombreCliente: 'Ana',
+        emailCliente: 'ana@h.cl',
+        regionDestino: 'RM',
+        comunaDestino: 'Santiago',
+        estado: 'CANCELADA',
+        total: 10800,
+        detalles: [{ codigoProducto: 'FR001', nombreProducto: 'Manzanas Fuji', cantidad: 9, precioUnitario: 1200 }]
+      }
+    ];
+    const dashboardObsoleto = {
+      detalleProductos: [{ codigo: 'FR001', cantidadVendida: 9, ingresos: 10800 }]
+    };
+
+    // Sin órdenes cargadas (ordenes: []), rescata backRow de dashboardStats (tanto con codigo como con codigoProducto)
+    const statsSinOrdenes = calcularEstadisticasDetalladas({
+      productos: [mockProductos[0]],
+      ordenes: [],
+      dashboardStats: dashboardObsoleto
+    });
+    expect(statsSinOrdenes.detalleProductos[0].cantidadVendida).toBe(9);
+    expect(statsSinOrdenes.detalleProductos[0].ingresos).toBe(10800);
+
+    const statsConCodigoProducto = calcularEstadisticasDetalladas({
+      productos: [mockProductos[0]],
+      ordenes: [],
+      dashboardStats: { detalleProductos: [{ codigoProducto: 'FR001', cantidadVendida: 7, ingresos: 8400 }] }
+    });
+    expect(statsConCodigoProducto.detalleProductos[0].cantidadVendida).toBe(7);
+    expect(statsConCodigoProducto.detalleProductos[0].ingresos).toBe(8400);
+
+    // Con órdenes cargadas pero todas CANCELADA (hayOrdenesCargadas === true), suprime backRow obsoleto a 0
+    const statsCanceladas = calcularEstadisticasDetalladas({
+      productos: [mockProductos[0]],
+      ordenes: ordenesSoloCanceladas,
+      dashboardStats: dashboardObsoleto
+    });
+    expect(statsCanceladas.detalleProductos[0].cantidadVendida).toBe(0);
+    expect(statsCanceladas.detalleProductos[0].ingresos).toBe(0);
+
+    const ordenesParciales = [
+      {
+        id: 401,
+        nombreCliente: 'Luis',
+        emailCliente: 'luis@h.cl',
+        regionDestino: 'RM',
+        comunaDestino: 'Providencia',
+        estado: 'PARCIAL',
+        total: 6900,
+        detalles: [
+          { codigoProducto: 'FR001', nombreProducto: 'Manzanas Fuji', cantidad: 2, precioUnitario: 1200, estadoDetalle: 'CONFIRMADA' },
+          { codigoProducto: 'VR001', nombreProducto: 'Zanahorias Orgánicas', cantidad: 5, precioUnitario: 900, estadoDetalle: 'CANCELADA' }
+        ]
+      }
+    ];
+
+    const statsParciales = calcularEstadisticasDetalladas({
+      productos: mockProductos,
+      ordenes: ordenesParciales
+    });
+    expect(statsParciales.totalUnidadesVendidas).toBe(2);
+    const filaFR001 = statsParciales.detalleProductos.find(p => p.codigo === 'FR001');
+    const filaVR001 = statsParciales.detalleProductos.find(p => p.codigo === 'VR001');
+    expect(filaFR001.cantidadVendida).toBe(2);
+    expect(filaFR001.ingresos).toBe(2400);
+    expect(filaVR001.cantidadVendida).toBe(0);
+    expect(filaVR001.ingresos).toBe(0);
   });
 });
 

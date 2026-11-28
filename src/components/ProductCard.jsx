@@ -14,9 +14,13 @@ export default function ProductCard({ producto, onAddToCart, onViewDetails, onRe
 
   if (!producto) return null;
 
+  const tieneStockDefinido = producto.stock !== undefined && producto.stock !== null && producto.stock !== '';
+  const maxStock = tieneStockDefinido ? Math.min(Math.max(0, Number(producto.stock) || 0), 1000) : 1000;
+  const sinStock = tieneStockDefinido && maxStock <= 0;
+
   const handleIncrement = (e) => {
     e?.stopPropagation();
-    if (cantidad < producto.stock) setCantidad(prev => prev + 1);
+    if (cantidad < maxStock) setCantidad(prev => prev + 1);
   };
 
   const handleDecrement = (e) => {
@@ -26,6 +30,7 @@ export default function ProductCard({ producto, onAddToCart, onViewDetails, onRe
 
   const handleAgregar = (e) => {
     e?.stopPropagation();
+    if (sinStock) return;
     if (onAddToCart) onAddToCart(producto, cantidad);
     setMensajeFeedback(`${cantidad} ${cantidad > 1 ? 'unidades agregadas' : 'unidad agregada'}`);
     setTimeout(() => setMensajeFeedback(''), 2500);
@@ -153,7 +158,7 @@ export default function ProductCard({ producto, onAddToCart, onViewDetails, onRe
               className="btn btn-outline-secondary" 
               type="button" 
               onClick={handleIncrement}
-              disabled={cantidad >= producto.stock}
+              disabled={sinStock || cantidad >= maxStock}
               data-testid="btn-increment"
               aria-label="Aumentar cantidad"
             >
@@ -164,6 +169,7 @@ export default function ProductCard({ producto, onAddToCart, onViewDetails, onRe
           <motion.button 
             className="btn btn-success btn-sm flex-grow-1 d-inline-flex align-items-center justify-content-center"
             onClick={handleAgregar}
+            disabled={sinStock}
             data-testid="btn-add-cart"
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.95 }}

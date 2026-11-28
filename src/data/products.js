@@ -185,23 +185,38 @@ export const MAPA_CORRECCION_ORIGEN = {
   'Altiplano de Tarapacá': 'Petorca, V Región'
 };
 
+const SAFE_IMAGE_REGEX = /^\/?assets\/img\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:svg|png|jpe?g|webp)$/i;
+
+export const sanitizarImagenProducto = (imagen) => {
+  if (typeof imagen !== 'string') return 'assets/img/manzanas.svg';
+  const limpia = imagen.trim();
+  return SAFE_IMAGE_REGEX.test(limpia) ? limpia : 'assets/img/manzanas.svg';
+};
+
 export const normalizarOrigenProducto = (producto) => {
   if (!producto) return producto;
   const origenActual = (producto.atributo || '').trim();
+  const imagenSanitizada = producto.imagen !== undefined
+    ? sanitizarImagenProducto(producto.imagen)
+    : undefined;
+  const base = imagenSanitizada !== undefined
+    ? { ...producto, imagen: imagenSanitizada }
+    : { ...producto };
+
   if (MAPA_CORRECCION_ORIGEN[origenActual]) {
     return {
-      ...producto,
+      ...base,
       atributo: MAPA_CORRECCION_ORIGEN[origenActual]
     };
   }
   if (!esOrigenValidoQuintaRegion(origenActual)) {
     return {
-      ...producto,
+      ...base,
       atributo: 'Quillota, V Región'
     };
   }
   return {
-    ...producto,
+    ...base,
     atributo: origenActual
   };
 };

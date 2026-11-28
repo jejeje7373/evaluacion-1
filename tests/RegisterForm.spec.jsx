@@ -151,4 +151,37 @@ describe('Componente RegisterForm (Pruebas Unitarias de Registro con Backend)', 
       rol: 'VENDEDOR'
     }));
   });
+
+  it('8. [CONCURRENCIA Y LINK-LOGIN] Bloquea doble envío concurrente y deshabilita link-login durante la ventana de redirección de 600ms', async () => {
+    let resolverRegistro;
+    mockOnRegister.and.callFake(() => new Promise((res) => { resolverRegistro = res; }));
+
+    render(<RegisterForm onRegister={mockOnRegister} onRegisterSuccess={mockOnRegisterSuccess} onSwitchToLogin={mockOnSwitchToLogin} />);
+
+    fireChange(container.querySelector('[data-testid="input-nombre"]'), 'Sofía Campos');
+    fireChange(container.querySelector('[data-testid="input-email"]'), 'sofia@huertohogar.cl');
+    fireChange(container.querySelector('[data-testid="input-password"]'), 'ClaveSegura2026*');
+    fireChange(container.querySelector('[data-testid="input-confirm-password"]'), 'ClaveSegura2026*');
+    fireChange(container.querySelector('[data-testid="select-region"]'), 'Región Metropolitana');
+    fireChange(container.querySelector('[data-testid="select-comuna"]'), 'Santiago');
+    fireChange(container.querySelector('[data-testid="check-terminos"]'), true);
+
+    const form = container.querySelector('[data-testid="register-form"]');
+    fireSubmit(form);
+    fireSubmit(form);
+
+    expect(mockOnRegister).toHaveBeenCalledTimes(1);
+    const linkLogin = container.querySelector('[data-testid="link-login"]');
+    expect(linkLogin.disabled).toBe(true);
+
+    resolverRegistro({ user: { id: 15, nombre: 'Sofía Campos', email: 'sofia@huertohogar.cl', role: 'CLIENTE' }, token: 'jwt-sofia' });
+    await new Promise(r => setTimeout(r, 20));
+
+    expect(linkLogin.disabled).toBe(true);
+    fireClick(linkLogin);
+    expect(mockOnSwitchToLogin).not.toHaveBeenCalled();
+
+    await new Promise(r => setTimeout(r, 650));
+    expect(mockOnRegisterSuccess).toHaveBeenCalledTimes(1);
+  });
 });

@@ -63,7 +63,9 @@ export const setUnauthorizedHandler = (handler) => {
 
 apiClient.interceptors.request.use((config) => {
   const token = getAuthToken();
-  if (token) {
+  const url = config?.url || '';
+  const esAuthPublico = url.includes('/auth/login') || url.includes('/auth/register');
+  if (token && !esAuthPublico) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -75,7 +77,8 @@ apiClient.interceptors.response.use(
   (error) => {
     const status = error?.response?.status;
     const url = error?.config?.url || '';
-    if (status === 401 && !url.includes('/auth/login') && !error?.config?.skipAuthRedirect && unauthorizedHandler) {
+    const esRutaAuthSinRedirect = url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/logout');
+    if (status === 401 && !esRutaAuthSinRedirect && !error?.config?.skipAuthRedirect && unauthorizedHandler) {
       unauthorizedHandler(error);
     }
     return Promise.reject(error);
@@ -104,7 +107,8 @@ export const normalizarUsuario = (u) => {
     ...u,
     rol: rolFinal,
     role: rolFinal,
-    activo: u.activo !== false
+    activo: u.activo !== false,
+    historialVendedor: Boolean(u.historialVendedor)
   };
 };
 
@@ -118,12 +122,16 @@ export const listarProductos = async (categoria = '') => {
 };
 
 export const obtenerProductoPorCodigo = async (codigo) => {
-  const { data } = await apiClient.get(`${API_ENDPOINTS.PRODUCTOS}/${codigo}`);
+  const { data } = await apiClient.get(`${API_ENDPOINTS.PRODUCTOS}/${encodeURIComponent(codigo)}`);
   return normalizarOrigenProducto(data);
 };
 
 export const registrarVisualizacionProducto = async (codigo) => {
-  const { data } = await apiClient.post(`${API_ENDPOINTS.PRODUCTOS}/${codigo}/visualizacion`);
+  const { data } = await apiClient.post(
+    `${API_ENDPOINTS.PRODUCTOS}/${encodeURIComponent(codigo)}/visualizacion`,
+    null,
+    { skipAuthRedirect: true }
+  );
   return normalizarOrigenProducto(data);
 };
 
@@ -133,12 +141,12 @@ export const crearProducto = async (producto) => {
 };
 
 export const actualizarProducto = async (codigo, producto) => {
-  const { data } = await apiClient.put(`${API_ENDPOINTS.PRODUCTOS}/${codigo}`, producto);
+  const { data } = await apiClient.put(`${API_ENDPOINTS.PRODUCTOS}/${encodeURIComponent(codigo)}`, producto);
   return normalizarOrigenProducto(data);
 };
 
 export const eliminarProducto = async (codigo) => {
-  await apiClient.delete(`${API_ENDPOINTS.PRODUCTOS}/${codigo}`);
+  await apiClient.delete(`${API_ENDPOINTS.PRODUCTOS}/${encodeURIComponent(codigo)}`);
 };
 
 export const restaurarCatalogo = async () => {
@@ -189,8 +197,10 @@ export const registrarUsuario = async (usuario) => {
   const rolPublico = rolSolicitado === 'VENDEDOR' ? 'VENDEDOR' : 'CLIENTE';
   const payload = {
     ...usuario,
+    email: String(usuario.email || '').trim().toLowerCase(),
     role: rolPublico
   };
+  delete payload.rol;
   const { data } = await apiClient.post(`${API_ENDPOINTS.USUARIOS}/auth/register`, payload);
   if (data?.token) {
     setAuthToken(data.token);
@@ -204,7 +214,7 @@ export const registrarUsuario = async (usuario) => {
 };
 
 export const obtenerUsuarioActual = async () => {
-  const { data } = await apiClient.get(`${API_ENDPOINTS.USUARIOS}/auth/me`);
+  const { data } = await apiClient.get(`${API_ENDPOINTS.USUARIOS}/auth/me`, { skipAuthRedirect: true });
   return normalizarUsuario(data);
 };
 
@@ -225,23 +235,33 @@ export const listarUsuarios = async () => {
 };
 
 export const crearUsuario = async (usuario) => {
-  const rol = String(usuario.rol || usuario.role || 'CLIENTE').trim().toUpperCase();
-  const rolValido = rol === 'ADMIN' ? 'ADMIN' : (rol === 'VENDEDOR' ? 'VENDEDOR' : 'CLIENTE');
+  const rol = String(usuario.role ?? usuario.rol ?? 'CLIENTE').trim().toUpperCase().replace(/^ROLE_/, '');
+  const rolValido = rol === 'ADMIN' ? 'ADMIN' : 'CLIENTE';
   const payload = {
     ...usuario,
+    email: String(usuario.email || '').trim().toLowerCase(),
     role: rolValido
   };
+  delete payload.rol;
   const { data } = await apiClient.post(`${API_ENDPOINTS.USUARIOS}/users`, payload);
   return normalizarUsuario(data);
 };
 
 export const actualizarUsuario = async (id, usuario) => {
-  const rol = String(usuario.rol || usuario.role || 'CLIENTE').trim().toUpperCase();
-  const rolValido = rol === 'ADMIN' ? 'ADMIN' : (rol === 'VENDEDOR' ? 'VENDEDOR' : 'CLIENTE');
-  const payload = {
-    ...usuario,
-    role: rolValido
-  };
+  const payload = { ...usuario };
+  const rawRole = usuario?.role ?? usuario?.rol ?? '';
+  delete payload.rol;
+  delete payload.role;
+  if (payload.password !== undefined && String(payload.password).trim() === '') {
+    delete payload.password;
+  }
+  if (typeof payload.email === 'string' && payload.email.trim() !== '') {
+    payload.email = payload.email.trim().toLowerCase();
+  }
+  const rolNorm = String(rawRole).trim().toUpperCase().replace(/^ROLE_/, '');
+  if (rolNorm === 'ADMIN' || rolNorm === 'CLIENTE') {
+    payload.role = rolNorm;
+  }
   const { data } = await apiClient.put(`${API_ENDPOINTS.USUARIOS}/users/${id}`, payload);
   return normalizarUsuario(data);
 };
@@ -278,10 +298,6 @@ export const actualizarEstadoOrden = async (id, estado) => {
   return data;
 };
 
-export const eliminarOrden = async (id) => {
-  await apiClient.delete(`${API_ENDPOINTS.VENTAS}/${id}`);
-};
-
 // ==========================================
 // 5. MICROSERVICIO DE REPORTES
 // ==========================================
@@ -310,12 +326,12 @@ export const eliminarReporte = async (id) => {
 };
 
 export const reportarProductoMalEstado = async (reporte) => {
-  const { data } = await apiClient.post(`${API_ENDPOINTS.REPORTES}/productos`, reporte);
+  const { data } = await apiClient.post(`${API_ENDPOINTS.REPORTES}/productos`, reporte, { skipAuthRedirect: true });
   return data;
 };
 
 export const listarReportesProductos = async () => {
-  const { data } = await apiClient.get(`${API_ENDPOINTS.REPORTES}/productos`, { skipAuthRedirect: true });
+  const { data } = await apiClient.get(`${API_ENDPOINTS.REPORTES}/productos`);
   return Array.isArray(data) ? data : [];
 };
 

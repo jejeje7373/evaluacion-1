@@ -49,7 +49,6 @@ import {
   listarOrdenes,
   crearOrdenCheckout,
   actualizarEstadoOrden,
-  eliminarOrden,
   listarReportes,
   obtenerDashboardReportes,
   crearReporte,
@@ -97,10 +96,27 @@ export default function App({ initialView = null, initialUser = null }) {
   const [currentUser, setCurrentUser] = useState(() => normalizarUsuario(initialUser));
   const [cargandoSesion, setCargandoSesion] = useState(() => Boolean(!initialUser && getAuthToken()));
   const [toastNotification, setToastNotification] = useState('');
+  const sesionEpochRef = useRef(0);
 
   const showToast = useCallback((msg) => {
     setToastNotification(msg);
     setTimeout(() => setToastNotification(''), 3500);
+  }, []);
+
+  const limpiarEstadoSesion = useCallback(() => {
+    sesionEpochRef.current += 1;
+    setCurrentUser(null);
+    setCargandoSesion(false);
+    setCargandoAdmin(false);
+    setUsuarios([]);
+    setOrdenes([]);
+    setReportes([]);
+    setReportesProductos([]);
+    setDashboardStats(null);
+    setErrorAdmin('');
+    setCartItems([]);
+    setSelectedProduct(null);
+    setOpenReportModal(false);
   }, []);
 
   const rolUpper = (currentUser?.rol || currentUser?.role || '').toUpperCase();
@@ -112,12 +128,12 @@ export default function App({ initialView = null, initialUser = null }) {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       clearAuthToken();
-      setCurrentUser(null);
+      limpiarEstadoSesion();
       setActiveView('login');
       showToast('Tu sesión ha expirado o no es válida. Inicia sesión nuevamente.');
     });
     return () => setUnauthorizedHandler(null);
-  }, [showToast]);
+  }, [limpiarEstadoSesion, showToast]);
 
   // Restaurar sesión JWT al recargar la página usando GET /api/auth/me
   useEffect(() => {
@@ -131,20 +147,21 @@ export default function App({ initialView = null, initialUser = null }) {
       return;
     }
     let cancelado = false;
+    const epoch = sesionEpochRef.current;
     obtenerUsuarioActual()
       .then((user) => {
-        if (!cancelado) {
+        if (!cancelado && sesionEpochRef.current === epoch) {
           setCurrentUser(normalizarUsuario(user));
         }
       })
       .catch(() => {
-        if (!cancelado) {
+        if (!cancelado && sesionEpochRef.current === epoch) {
           clearAuthToken();
           setCurrentUser(null);
         }
       })
       .finally(() => {
-        if (!cancelado) {
+        if (!cancelado && sesionEpochRef.current === epoch) {
           setCargandoSesion(false);
         }
       });
@@ -176,36 +193,64 @@ export default function App({ initialView = null, initialUser = null }) {
     }
   }, []);
 
-  // Cargar datos administrativos (ADMIN ve todo; VENDEDOR ve catálogo, ventas y reportes)
+  // Cargar datos administrativos según rol (ADMIN: usuarios y reportes de productos; VENDEDOR: ventas, reportes y dashboard propios)
   const cargarDatosAdminBackend = useCallback(async () => {
+    const epoch = sesionEpochRef.current;
     setCargandoAdmin(true);
     setErrorAdmin('');
-    await cargarCatalogoBackend();
-
     try {
-      const promesas = [
-        listarOrdenes(),
-        listarReportes(),
-        obtenerDashboardReportes(),
-        listarReportesProductos().catch(() => [])
-      ];
+      await cargarCatalogoBackend();
+      if (sesionEpochRef.current !== epoch) return;
+
       if (esAdmin) {
-        promesas.push(listarUsuarios());
+        setOrdenes([]);
+        setReportes([]);
+        setDashboardStats(null);
+        const [resUsers, resRepProd] = await Promise.allSettled([
+          listarUsuarios(),
+          listarReportesProductos()
+        ]);
+        if (sesionEpochRef.current !== epoch) return;
+        if (resUsers.status === 'fulfilled') {
+          setUsuarios(Array.isArray(resUsers.value) ? resUsers.value : []);
+        } else {
+          setUsuarios([]);
+        }
+        setReportesProductos(resRepProd.status === 'fulfilled' && Array.isArray(resRepProd.value) ? resRepProd.value : []);
+
+        const falloCriticoAdmin = [resUsers, resRepProd].find(
+          (r) => r.status === 'rejected' && r.reason?.response?.status !== 401
+        );
+        if (falloCriticoAdmin) {
+          setErrorAdmin(obtenerMensajeError(falloCriticoAdmin.reason, 'Error al cargar datos del panel desde el servidor.'));
+        }
+      } else if (esVendedor) {
+        setUsuarios([]);
+        const [resOrd, resRep, resDash, resRepProd] = await Promise.allSettled([
+          listarOrdenes(),
+          listarReportes(),
+          obtenerDashboardReportes(),
+          listarReportesProductos()
+        ]);
+        if (sesionEpochRef.current !== epoch) return;
+        setOrdenes(resOrd.status === 'fulfilled' && Array.isArray(resOrd.value) ? resOrd.value : []);
+        setReportes(resRep.status === 'fulfilled' && Array.isArray(resRep.value) ? resRep.value : []);
+        setDashboardStats(resDash.status === 'fulfilled' ? (resDash.value || null) : null);
+        setReportesProductos(resRepProd.status === 'fulfilled' && Array.isArray(resRepProd.value) ? resRepProd.value : []);
+
+        const falloCritico = [resOrd, resRep, resDash, resRepProd].find(
+          (r) => r.status === 'rejected' && r.reason?.response?.status !== 401
+        );
+        if (falloCritico) {
+          setErrorAdmin(obtenerMensajeError(falloCritico.reason, 'Error al cargar datos del panel desde el servidor.'));
+        }
       }
-      const resultados = await Promise.all(promesas);
-      setOrdenes(Array.isArray(resultados[0]) ? resultados[0] : []);
-      setReportes(Array.isArray(resultados[1]) ? resultados[1] : []);
-      setDashboardStats(resultados[2] || null);
-      setReportesProductos(Array.isArray(resultados[3]) ? resultados[3] : []);
-      if (esAdmin) {
-        setUsuarios(Array.isArray(resultados[4]) ? resultados[4] : []);
-      }
-    } catch (err) {
-      setErrorAdmin(obtenerMensajeError(err, 'Error al cargar datos del panel desde el servidor.'));
     } finally {
-      setCargandoAdmin(false);
+      if (sesionEpochRef.current === epoch) {
+        setCargandoAdmin(false);
+      }
     }
-  }, [cargarCatalogoBackend, esAdmin]);
+  }, [cargarCatalogoBackend, esAdmin, esVendedor, currentUser?.id, currentUser?.email]);
 
   useEffect(() => {
     cargarCatalogoBackend();
@@ -231,10 +276,25 @@ export default function App({ initialView = null, initialUser = null }) {
     if (selectedProduct && selectedProduct.codigo === actualizado.codigo) {
       setSelectedProduct(actualizado);
     }
-    setCartItems(prev => prev.map(item => item.codigo === actualizado.codigo
-      ? { ...item, nombre: actualizado.nombre, precio: actualizado.precio, unidad: actualizado.unidad }
-      : item
-    ));
+    setCartItems(prev => prev.reduce((acc, item) => {
+      if (item.codigo !== actualizado.codigo) {
+        acc.push(item);
+        return acc;
+      }
+      if (typeof actualizado.stock === 'number' && actualizado.stock <= 0) {
+        return acc;
+      }
+      const maxPermitido = typeof actualizado.stock === 'number' ? Math.min(actualizado.stock, 1000) : 1000;
+      acc.push({
+        ...item,
+        nombre: actualizado.nombre,
+        precio: actualizado.precio,
+        unidad: actualizado.unidad,
+        stock: actualizado.stock,
+        cantidad: Math.min(item.cantidad, maxPermitido)
+      });
+      return acc;
+    }, []));
     showToast(`Producto "${actualizado.nombre}" actualizado en la base de datos.`);
     return actualizado;
   };
@@ -252,9 +312,26 @@ export default function App({ initialView = null, initialUser = null }) {
 
   const handleResetDefaults = async () => {
     const restaurados = await restaurarCatalogo();
-    setProductos(restaurados);
+    const listaRestaurada = Array.isArray(restaurados) ? restaurados : [];
+    setProductos(listaRestaurada);
+    setCartItems(prev => prev.reduce((acc, item) => {
+      const prod = listaRestaurada.find(p => p.codigo === item.codigo);
+      if (!prod || (typeof prod.stock === 'number' && prod.stock <= 0)) {
+        return acc;
+      }
+      const maxPermitido = typeof prod.stock === 'number' ? Math.min(prod.stock, 1000) : 1000;
+      acc.push({
+        ...item,
+        nombre: prod.nombre,
+        precio: prod.precio,
+        unidad: prod.unidad,
+        stock: prod.stock,
+        cantidad: Math.min(item.cantidad, maxPermitido)
+      });
+      return acc;
+    }, []));
     if (selectedProduct) {
-      const resetProd = restaurados.find(p => p.codigo === selectedProduct.codigo);
+      const resetProd = listaRestaurada.find(p => p.codigo === selectedProduct.codigo);
       if (resetProd) setSelectedProduct(resetProd);
     }
     showToast('Catálogo restablecido en la base de datos.');
@@ -330,8 +407,19 @@ export default function App({ initialView = null, initialUser = null }) {
         }
       };
     }
+    const rolNorm = String(currentUser.rol || currentUser.role || 'CLIENTE')
+      .trim()
+      .toUpperCase()
+      .replace(/^ROLE_/, '');
+    if (rolNorm !== 'CLIENTE') {
+      throw {
+        response: {
+          status: 403,
+          data: { error: 'Solo cuentas de Cliente pueden realizar compras.' }
+        }
+      };
+    }
     const ordenCreada = await crearOrdenCheckout(ordenPayload);
-    setOrdenes(prev => [ordenCreada, ...prev]);
     await cargarCatalogoBackend();
     showToast(`¡Orden #${ordenCreada.id} registrada exitosamente en el servidor!`);
     return ordenCreada;
@@ -340,14 +428,9 @@ export default function App({ initialView = null, initialUser = null }) {
   const handleUpdateOrderStatus = async (id, estado) => {
     const actualizada = await actualizarEstadoOrden(id, estado);
     setOrdenes(prev => prev.map(o => o.id === id ? actualizada : o));
-    return actualizada;
-  };
-
-  const handleDeleteOrder = async (id) => {
-    await eliminarOrden(id);
-    setOrdenes(prev => prev.filter(o => o.id !== id));
     const dash = await obtenerDashboardReportes().catch(() => null);
-    if (dash) setDashboardStats(dash);
+    setDashboardStats(dash);
+    return actualizada;
   };
 
   // --- 5. OPERACIONES CRUD DE REPORTES ---
@@ -480,18 +563,27 @@ export default function App({ initialView = null, initialUser = null }) {
 
   // --- OPERACIONES DEL CARRITO ---
   const handleAddToCart = (producto, cantidad = 1) => {
+    if (!producto || cantidad <= 0) return;
+    const prodCatalogo = productos.find(p => p.codigo === producto.codigo);
+    const stockRaw = prodCatalogo?.stock ?? producto.stock;
+    if (typeof stockRaw === 'number' && stockRaw <= 0) {
+      showToast(`"${producto.nombre}" no tiene stock disponible.`);
+      return;
+    }
+    const maxPermitido = typeof stockRaw === 'number' ? Math.min(stockRaw, 1000) : 1000;
     setCartItems(prev => {
       const index = prev.findIndex(item => item.codigo === producto.codigo);
       if (index >= 0) {
+        const nuevaCant = Math.min(prev[index].cantidad + cantidad, maxPermitido);
         const updated = [...prev];
         updated[index] = {
           ...updated[index],
-          cantidad: updated[index].cantidad + cantidad
+          stock: stockRaw,
+          cantidad: nuevaCant
         };
         return updated;
-      } else {
-        return [...prev, { ...producto, cantidad }];
       }
+      return [...prev, { ...producto, stock: stockRaw, cantidad: Math.min(cantidad, maxPermitido) }];
     });
     showToast(`"${producto.nombre}" agregado al carrito.`);
   };
@@ -501,7 +593,20 @@ export default function App({ initialView = null, initialUser = null }) {
       handleRemoveItem(codigo);
       return;
     }
-    setCartItems(prev => prev.map(item => item.codigo === codigo ? { ...item, cantidad: nuevaCantidad } : item));
+    const prodCatalogo = productos.find(p => p.codigo === codigo);
+    setCartItems(prev => prev.reduce((acc, item) => {
+      if (item.codigo !== codigo) {
+        acc.push(item);
+        return acc;
+      }
+      const stockRaw = prodCatalogo?.stock ?? item.stock;
+      if (typeof stockRaw === 'number' && stockRaw <= 0) {
+        return acc;
+      }
+      const maxPermitido = typeof stockRaw === 'number' ? Math.min(stockRaw, 1000) : 1000;
+      acc.push({ ...item, stock: stockRaw, cantidad: Math.min(nuevaCantidad, maxPermitido) });
+      return acc;
+    }, []));
   };
 
   const handleRemoveItem = (codigo) => {
@@ -514,9 +619,28 @@ export default function App({ initialView = null, initialUser = null }) {
     showToast('Carrito vaciado.');
   };
 
+  const prepararTransicionUsuario = (userNormalizado) => {
+    const preservarCarritoInvitado = !currentUser && userNormalizado?.rol === 'CLIENTE';
+    sesionEpochRef.current += 1;
+    setCargandoSesion(false);
+    setCargandoAdmin(false);
+    setUsuarios([]);
+    setOrdenes([]);
+    setReportes([]);
+    setReportesProductos([]);
+    setDashboardStats(null);
+    setErrorAdmin('');
+    setSelectedProduct(null);
+    setOpenReportModal(false);
+    if (!preservarCarritoInvitado) {
+      setCartItems([]);
+    }
+    setCurrentUser(userNormalizado);
+  };
+
   const handleLoginSuccess = (user) => {
     const userNormalizado = normalizarUsuario(user);
-    setCurrentUser(userNormalizado);
+    prepararTransicionUsuario(userNormalizado);
     if (userNormalizado?.rol === 'ADMIN') {
       navigateTo('admin');
       showToast(`¡Bienvenido Administrador(a) ${userNormalizado.nombre}!`);
@@ -530,18 +654,20 @@ export default function App({ initialView = null, initialUser = null }) {
   };
 
   const handleLogout = async () => {
-    await logoutUsuario();
-    setCurrentUser(null);
-    setUsuarios([]);
-    setOrdenes([]);
-    setReportes([]);
-    navigateTo('catalogo');
-    showToast('Has cerrado sesión exitosamente.');
+    try {
+      await logoutUsuario();
+    } catch {
+      // Garantizar limpieza local aunque falle el cierre remoto
+    } finally {
+      limpiarEstadoSesion();
+      navigateTo('catalogo');
+      showToast('Has cerrado sesión exitosamente.');
+    }
   };
 
   const handleRegisterSuccess = (newUser) => {
     const userNormalizado = normalizarUsuario(newUser);
-    setCurrentUser(userNormalizado);
+    prepararTransicionUsuario(userNormalizado);
     if (userNormalizado?.rol === 'VENDEDOR' || userNormalizado?.rol === 'ADMIN') {
       navigateTo('admin');
     } else {
@@ -818,7 +944,6 @@ export default function App({ initialView = null, initialUser = null }) {
               onDeleteUser={handleDeleteUser}
               ordenes={ordenes}
               onUpdateOrderStatus={handleUpdateOrderStatus}
-              onDeleteOrder={handleDeleteOrder}
               reportes={reportes}
               reportesProductos={reportesProductos}
               dashboardStats={dashboardStats}

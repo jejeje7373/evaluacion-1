@@ -1,3 +1,4 @@
+import { sanitizarImagenProducto } from '../src/data/products.js';
 import {
   API_ENDPOINTS,
   apiClient,
@@ -21,7 +22,8 @@ import {
   crearUsuario,
   actualizarUsuario,
   cambiarEstadoUsuario,
-  eliminarUsuario
+  eliminarUsuario,
+  listarReportesProductos
 } from '../src/services/api.js';
 
 describe('Capa de Servicios API (JWT, Interceptores y Endpoints por Entorno)', () => {
@@ -213,7 +215,61 @@ describe('Capa de Servicios API (JWT, Interceptores y Endpoints por Entorno)', (
     const vis = await registrarVisualizacionProducto('FR001');
 
     expect(reg.user.rol).toBe('VENDEDOR');
-    expect(postSpy).toHaveBeenCalledWith('http://api.test/productos/api/products/FR001/visualizacion');
+    expect(postSpy).toHaveBeenCalledWith(
+      'http://api.test/productos/api/products/FR001/visualizacion',
+      null,
+      { skipAuthRedirect: true }
+    );
     expect(vis.visualizaciones).toBe(421);
+  });
+
+  it('12. [INTERCEPTORES & SANITIZADORES] Omite Authorization en login/register, ignora 401 con skipAuthRedirect y filtra payloads/imágenes', async () => {
+    setAuthToken('jwt-activo');
+    const reqInterceptor = apiClient.interceptors.request.handlers[0].fulfilled;
+    const reqLogin = await reqInterceptor({ url: 'http://api.test/usuarios/api/auth/login', headers: {} });
+    const reqReg = await reqInterceptor({ url: 'http://api.test/usuarios/api/auth/register', headers: {} });
+    const reqUsers = await reqInterceptor({ url: 'http://api.test/usuarios/api/users', headers: {} });
+
+    expect(reqLogin.headers.Authorization).toBeUndefined();
+    expect(reqReg.headers.Authorization).toBeUndefined();
+    expect(reqUsers.headers.Authorization).toBe('Bearer jwt-activo');
+
+    const handlerSpy = jasmine.createSpy('unauthorizedHandler');
+    setUnauthorizedHandler(handlerSpy);
+    const errInterceptor = apiClient.interceptors.response.handlers[0].rejected;
+
+    await expectAsync(errInterceptor({ response: { status: 401 }, config: { url: '/api/auth/login' } })).toBeRejected();
+    await expectAsync(errInterceptor({ response: { status: 401 }, config: { url: '/api/auth/logout' } })).toBeRejected();
+    await expectAsync(errInterceptor({ response: { status: 401 }, config: { url: '/api/users', skipAuthRedirect: true } })).toBeRejected();
+    expect(handlerSpy).not.toHaveBeenCalled();
+
+    const putSpy = spyOn(apiClient, 'put').and.resolveTo({ data: { id: 5, role: 'VENDEDOR', historialVendedor: true } });
+    const postSpy = spyOn(apiClient, 'post').and.resolveTo({ data: { id: 6, role: 'CLIENTE' } });
+
+    await crearUsuario({ nombre: 'Nuevo', email: ' USER@Huerto.CL ', rol: 'VENDEDOR' });
+    const createdBody = postSpy.calls.mostRecent().args[1];
+    expect(createdBody.email).toBe('user@huerto.cl');
+    expect(createdBody.role).toBe('CLIENTE');
+    expect(createdBody.rol).toBeUndefined();
+
+    await actualizarUsuario(5, { nombre: 'Vend', password: '   ', rol: 'VENDEDOR' });
+    const updatedBody = putSpy.calls.mostRecent().args[1];
+    expect(updatedBody.role).toBeUndefined();
+    expect(updatedBody.rol).toBeUndefined();
+    expect(updatedBody.password).toBeUndefined();
+
+    expect(sanitizarImagenProducto('assets/img/manzanas.svg')).toBe('assets/img/manzanas.svg');
+    expect(sanitizarImagenProducto('assets/img/../secret.png')).toBe('assets/img/manzanas.svg');
+    expect(sanitizarImagenProducto('https://evil.example/x.png')).toBe('assets/img/manzanas.svg');
+  });
+
+  it('13. [REPORTES PRODUCTOS] listarReportesProductos debe llamar GET .../reports/productos sin skipAuthRedirect', async () => {
+    const getSpy = spyOn(apiClient, 'get').and.resolveTo({ data: [{ id: 1 }] });
+
+    const lista = await listarReportesProductos();
+
+    expect(lista.length).toBe(1);
+    expect(getSpy).toHaveBeenCalledWith('http://api.test/reportes/api/reports/productos');
+    expect(getSpy.calls.mostRecent().args.length).toBe(1);
   });
 });

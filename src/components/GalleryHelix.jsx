@@ -179,9 +179,10 @@ function GalleryHelixContent({
                       <button
                         type="button"
                         className="btn btn-success btn-sm py-1 px-2 d-inline-flex align-items-center"
+                        disabled={(Number(prod.stock) || 0) <= 0}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (onAddToCart) onAddToCart(prod, 1);
+                          if ((Number(prod.stock) || 0) > 0 && onAddToCart) onAddToCart(prod, 1);
                         }}
                         title={`Agregar ${prod.nombre} al carrito`}
                       >
@@ -235,7 +236,8 @@ function GalleryHelixContent({
                 <button
                   type="button"
                   className="btn btn-success btn-sm px-3 fw-semibold d-inline-flex align-items-center justify-content-center flex-grow-1"
-                  onClick={() => onAddToCart && onAddToCart(currentProduct, 1)}
+                  disabled={(Number(currentProduct.stock) || 0) <= 0}
+                  onClick={() => (Number(currentProduct.stock) || 0) > 0 && onAddToCart && onAddToCart(currentProduct, 1)}
                 >
                   <CartIcon size={16} className="me-1" /> Agregar
                 </button>

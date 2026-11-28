@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CartIcon from './CartIcon.jsx';
+import { obtenerMensajeError } from '../services/api.js';
 
 /**
  * Componente Cart (Carrito de Compras)
@@ -68,22 +69,28 @@ export default function Cart({
   const handleFinalizarCompra = async () => {
     setErrorCheckout('');
 
+    if (currentUser) {
+      const rolNorm = String(currentUser.rol || currentUser.role || 'CLIENTE')
+        .trim()
+        .toUpperCase()
+        .replace(/^ROLE_/, '');
+      if (rolNorm !== 'CLIENTE') {
+        setErrorCheckout('Solo cuentas de Cliente pueden realizar compras.');
+        return;
+      }
+    }
+
     if (onCheckout) {
       try {
         setProcesandoPago(true);
         const payload = {
-          emailCliente: currentUser?.email || 'invitado@huertohogar.cl',
-          nombreCliente: currentUser?.nombre || 'Cliente Invitado',
+          nombreCliente: currentUser?.nombre || 'Cliente',
           regionDestino: currentUser?.region || 'Región Metropolitana',
           comunaDestino: currentUser?.comuna || 'Santiago',
-          descuentoPorcentaje: Math.round(descuentoPorcentaje * 100),
           cuponAplicado: cuponAplicado || null,
           detalles: cartItems.map(item => ({
             codigoProducto: item.codigo,
-            nombreProducto: item.nombre,
-            cantidad: item.cantidad,
-            precioUnitario: item.precio,
-            unidad: item.unidad
+            cantidad: item.cantidad
           }))
         };
 
@@ -100,7 +107,7 @@ export default function Cart({
           onClearCart();
         }
       } catch (err) {
-        const msg = err?.response?.data?.error || 'No se pudo procesar la compra en el servidor. Verifica el stock disponible.';
+        const msg = obtenerMensajeError(err, 'No se pudo procesar la compra en el servidor. Verifica el stock disponible.');
         setErrorCheckout(msg);
       } finally {
         setProcesandoPago(false);
@@ -317,6 +324,7 @@ export default function Cart({
                               className="btn btn-outline-secondary" 
                               type="button"
                               onClick={() => onUpdateQuantity(item.codigo, item.cantidad + 1)}
+                              disabled={(typeof item.stock === 'number' && item.cantidad >= item.stock) || item.cantidad >= 1000}
                               data-testid={`cart-inc-${item.codigo}`}
                             >
                               +

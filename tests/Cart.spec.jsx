@@ -196,5 +196,82 @@ describe('Componente Cart (Pruebas Unitarias de Carrito, Cupones y Totales)', ()
     expect(successAlert).not.toBeNull();
     expect(successAlert.textContent).toContain('¡Compra simulada realizada con éxito!');
   });
+
+  it('8. [ROLES NO CLIENTE] Debe bloquear el checkout para ADMIN y VENDEDOR sin llamar onCheckout', () => {
+    const mockOnCheckout = jasmine.createSpy('onCheckout').and.resolveTo({ id: 1 });
+
+    render(
+      <Cart
+        cartItems={mockItems}
+        currentUser={{ id: 1, nombre: 'Admin', email: 'admin@huertohogar.cl', rol: 'ADMIN' }}
+        onUpdateQuantity={mockOnUpdateQuantity}
+        onRemoveItem={mockOnRemoveItem}
+        onClearCart={mockOnClearCart}
+        onContinueShopping={mockOnContinueShopping}
+        onCheckout={mockOnCheckout}
+      />
+    );
+    fireClick(container.querySelector('[data-testid="btn-checkout"]'));
+    expect(mockOnCheckout).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="checkout-error-alert"]').textContent).toContain('Cliente');
+
+    render(
+      <Cart
+        cartItems={mockItems}
+        currentUser={{ id: 8, nombre: 'Vendedor', email: 'v@huertohogar.cl', rol: 'VENDEDOR' }}
+        onUpdateQuantity={mockOnUpdateQuantity}
+        onRemoveItem={mockOnRemoveItem}
+        onClearCart={mockOnClearCart}
+        onContinueShopping={mockOnContinueShopping}
+        onCheckout={mockOnCheckout}
+      />
+    );
+    fireClick(container.querySelector('[data-testid="btn-checkout"]'));
+    expect(mockOnCheckout).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="checkout-error-alert"]').textContent).toContain('Cliente');
+  });
+
+  it('9. [STOCK CAP & PAYLOAD LIMPIO] Debe deshabilitar + al alcanzar stock y enviar payload limpio para CLIENTE', async () => {
+    const itemsConStockTope = [
+      {
+        codigo: 'FR001',
+        nombre: 'Manzanas Fuji',
+        precio: 1200,
+        unidad: 'kilo',
+        cantidad: 2,
+        stock: 2,
+        imagen: 'assets/img/manzanas.svg'
+      }
+    ];
+    const mockOnCheckout = jasmine.createSpy('onCheckout').and.resolveTo({ id: 77, total: 4900, estado: 'CONFIRMADA' });
+
+    render(
+      <Cart
+        cartItems={itemsConStockTope}
+        currentUser={{ id: 3, nombre: 'Catalina Cliente', email: 'c@h.cl', rol: 'CLIENTE', region: 'RM', comuna: 'Providencia' }}
+        onUpdateQuantity={mockOnUpdateQuantity}
+        onRemoveItem={mockOnRemoveItem}
+        onClearCart={mockOnClearCart}
+        onContinueShopping={mockOnContinueShopping}
+        onCheckout={mockOnCheckout}
+      />
+    );
+
+    expect(container.querySelector('[data-testid="cart-inc-FR001"]').disabled).toBe(true);
+
+    fireClick(container.querySelector('[data-testid="btn-checkout"]'));
+    await new Promise(r => setTimeout(r, 20));
+
+    expect(mockOnCheckout).toHaveBeenCalledTimes(1);
+    const payload = mockOnCheckout.calls.mostRecent().args[0];
+    expect(payload).toEqual({
+      nombreCliente: 'Catalina Cliente',
+      regionDestino: 'RM',
+      comunaDestino: 'Providencia',
+      cuponAplicado: null,
+      detalles: [{ codigoProducto: 'FR001', cantidad: 2 }]
+    });
+    expect(mockOnClearCart).toHaveBeenCalledTimes(1);
+  });
 });
 

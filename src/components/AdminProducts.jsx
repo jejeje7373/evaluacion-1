@@ -28,7 +28,41 @@ const IMAGENES_DISPONIBLES = [
  * 4. Ventas / Órdenes (ms-ventas :8084)
  * 5. Reportes y Dashboard (ms-reportes :8085)
  */
-export default function AdminProducts({
+export default function AdminProducts(props) {
+  const rolActual = String(props.currentUser?.rol || props.currentUser?.role || '')
+    .trim()
+    .toUpperCase()
+    .replace(/^ROLE_/, '');
+  const esAdmin = rolActual === 'ADMIN';
+  const esVendedor = rolActual === 'VENDEDOR';
+
+  if (!esAdmin && !esVendedor) {
+    return (
+      <div className="container my-5 text-center" data-testid="admin-forbidden-fallback">
+        <div className="alert alert-danger py-4 shadow-sm" role="alert">
+          <i className="bi bi-shield-lock-fill fs-1 text-danger d-block mb-2"></i>
+          <h4 className="fw-bold">Acceso Denegado (403)</h4>
+          <p className="mb-0 text-muted">
+            No cuentas con permisos de Administrador o Vendedor para acceder a este panel.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const identityKey = `${rolActual}:${props.currentUser?.id ?? props.currentUser?.email ?? ''}`;
+  return (
+    <AdminProductsContent
+      key={identityKey}
+      {...props}
+      rolActual={rolActual}
+      esAdmin={esAdmin}
+      esVendedor={esVendedor}
+    />
+  );
+}
+
+function AdminProductsContent({
   productos = [],
   onAddProduct,
   onUpdateProduct,
@@ -49,7 +83,6 @@ export default function AdminProducts({
   // Ventas/Órdenes CRUD
   ordenes = [],
   onUpdateOrderStatus,
-  onDeleteOrder,
   // Reportes CRUD
   reportes = [],
   reportesProductos = [],
@@ -62,14 +95,21 @@ export default function AdminProducts({
   onRefreshAll,
   cargandoAdmin = false,
   errorAdmin = '',
-  currentUser = null
+  currentUser = null,
+  rolActual,
+  esAdmin,
+  esVendedor
 }) {
-  const rolActual = (currentUser?.rol || currentUser?.role || 'ADMIN').toUpperCase();
-  const esVendedor = rolActual === 'VENDEDOR';
-  const esAdmin = !esVendedor;
-
   const [tabActiva, setTabActiva] = useState('productos');
   const [alerta, setAlerta] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+
+  const emailVendedorActual = String(currentUser?.email || '').trim().toLowerCase();
+  const productosDelPanel = esVendedor
+    ? productos.filter(
+        (p) => p?.vendedorEmail && emailVendedorActual && String(p.vendedorEmail).trim().toLowerCase() === emailVendedorActual
+      )
+    : productos;
 
   // Lista de nombres de categorías para el selector de productos
   const nombresCategorias = categoriasObj.length > 0
@@ -174,7 +214,7 @@ export default function AdminProducts({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validarFormulario()) return;
+    if (guardando || !validarFormulario()) return;
 
     const productoPayload = {
       codigo: formData.codigo.trim().toUpperCase(),
@@ -189,6 +229,7 @@ export default function AdminProducts({
     };
 
     try {
+      setGuardando(true);
       if (modoEdicion) {
         if (onUpdateProduct) {
           await onUpdateProduct(productoPayload);
@@ -202,7 +243,9 @@ export default function AdminProducts({
       }
       limpiarFormulario();
     } catch (err) {
-      mostrarAlerta('danger', err?.response?.data?.error || 'Error al guardar el producto en el servidor.');
+      mostrarAlerta('danger', obtenerMensajeError(err, 'Error al guardar el producto en el servidor.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -228,8 +271,10 @@ export default function AdminProducts({
   };
 
   const handleEliminarClick = async (codigo, nombre) => {
+    if (guardando) return;
     if (window.confirm(`¿Estás seguro de que deseas eliminar "${nombre}" (${codigo})?`)) {
       try {
+        setGuardando(true);
         if (onDeleteProduct) {
           await onDeleteProduct(codigo);
         }
@@ -238,8 +283,24 @@ export default function AdminProducts({
           limpiarFormulario();
         }
       } catch (err) {
-        mostrarAlerta('danger', err?.response?.data?.error || 'Error al eliminar producto.');
+        mostrarAlerta('danger', obtenerMensajeError(err, 'Error al eliminar producto.'));
+      } finally {
+        setGuardando(false);
       }
+    }
+  };
+
+  const handleResetClick = async () => {
+    if (!onResetDefaults || guardando) return;
+    if (!window.confirm('¿Estás seguro de restablecer el catálogo original de productos?')) return;
+    try {
+      setGuardando(true);
+      await onResetDefaults();
+      mostrarAlerta('success', 'Catálogo restablecido correctamente.');
+    } catch (err) {
+      mostrarAlerta('danger', obtenerMensajeError(err, 'Error al restablecer el catálogo.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -251,11 +312,13 @@ export default function AdminProducts({
 
   const handleCatSubmit = async (e) => {
     e.preventDefault();
+    if (guardando) return;
     if (!catForm.nombre.trim()) {
       mostrarAlerta('danger', 'El nombre de la categoría es obligatorio.');
       return;
     }
     try {
+      setGuardando(true);
       if (catEditId) {
         if (onUpdateCategory) await onUpdateCategory(catEditId, catForm);
         mostrarAlerta('success', `Categoría "${catForm.nombre}" actualizada.`);
@@ -266,17 +329,23 @@ export default function AdminProducts({
       setCatEditId(null);
       setCatForm({ nombre: '', descripcion: '' });
     } catch (err) {
-      mostrarAlerta('danger', err?.response?.data?.error || 'Error al guardar la categoría.');
+      mostrarAlerta('danger', obtenerMensajeError(err, 'Error al guardar la categoría.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
   const handleCatDelete = async (cat) => {
+    if (guardando) return;
     if (window.confirm(`¿Eliminar la categoría "${cat.nombre}"?`)) {
       try {
+        setGuardando(true);
         if (onDeleteCategory) await onDeleteCategory(cat.id);
         mostrarAlerta('warning', `Categoría "${cat.nombre}" eliminada.`);
       } catch (err) {
-        mostrarAlerta('danger', err?.response?.data?.error || 'Error al eliminar la categoría.');
+        mostrarAlerta('danger', obtenerMensajeError(err, 'Error al eliminar la categoría.'));
+      } finally {
+        setGuardando(false);
       }
     }
   };
@@ -286,6 +355,7 @@ export default function AdminProducts({
   // ==========================================
   const [userEditId, setUserEditId] = useState(null);
   const [userOriginalRole, setUserOriginalRole] = useState(null);
+  const [userOriginalHistorialVendedor, setUserOriginalHistorialVendedor] = useState(false);
   const [userForm, setUserForm] = useState({
     nombre: '',
     email: '',
@@ -300,29 +370,49 @@ export default function AdminProducts({
 
   const handleUserSubmit = async (e) => {
     e.preventDefault();
+    if (guardando) return;
     if (!userForm.nombre.trim() || !userForm.email.trim() || (!userEditId && !userForm.password.trim())) {
       mostrarAlerta('danger', 'Completa nombre, correo y contraseña para el usuario.');
       return;
     }
 
-    const rolRaw = (userForm.role || 'CLIENTE').toUpperCase();
-    const rolElegido = rolRaw === 'ADMIN' ? 'ADMIN' : (rolRaw === 'VENDEDOR' ? 'VENDEDOR' : 'CLIENTE');
+    const editandoVendedor = Boolean(userEditId && (userOriginalRole || '').toUpperCase() === 'VENDEDOR');
+    const bloqueadoParaAdmin = editandoVendedor || Boolean(userEditId && userOriginalHistorialVendedor);
+    const rolRaw = (userForm.role || 'CLIENTE').trim().toUpperCase();
 
-    if (userEditId && (userOriginalRole || '').toUpperCase() === 'VENDEDOR' && rolElegido === 'ADMIN') {
+    if (!editandoVendedor && rolRaw === 'VENDEDOR') {
+      mostrarAlerta('danger', 'El administrador no puede crear ni asignar cuentas de Vendedor.');
+      return;
+    }
+    if (bloqueadoParaAdmin && rolRaw === 'ADMIN') {
       mostrarAlerta(
         'danger',
-        'Acción denegada: No se puede dar permiso de Administrador a un usuario Vendedor.'
+        'Acción denegada: No se puede dar permiso de Administrador a una cuenta con historial de Vendedor.'
       );
       return;
     }
 
+    const rolElegido = rolRaw === 'ADMIN' ? 'ADMIN' : 'CLIENTE';
+
     try {
+      setGuardando(true);
       const payload = {
-        ...userForm,
-        rol: rolElegido,
-        role: rolElegido,
+        nombre: userForm.nombre.trim(),
+        email: userForm.email.trim().toLowerCase(),
+        rut: userForm.rut,
+        region: userForm.region,
+        comuna: userForm.comuna,
+        direccion: userForm.direccion,
         activo: userForm.activo !== false
       };
+      if (userForm.password && userForm.password.trim() !== '') {
+        payload.password = userForm.password;
+      }
+      if (!editandoVendedor) {
+        payload.rol = rolElegido;
+        payload.role = rolElegido;
+      }
+
       if (userEditId) {
         if (onUpdateUser) await onUpdateUser(userEditId, payload);
         mostrarAlerta('success', `Usuario "${userForm.nombre}" actualizado correctamente.`);
@@ -335,6 +425,7 @@ export default function AdminProducts({
       }
       setUserEditId(null);
       setUserOriginalRole(null);
+      setUserOriginalHistorialVendedor(false);
       setUserForm({
         nombre: '',
         email: '',
@@ -348,15 +439,17 @@ export default function AdminProducts({
       });
     } catch (err) {
       mostrarAlerta('danger', obtenerMensajeError(err, 'Error al guardar el usuario.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
   const handleGrantAdminPermission = async (u) => {
     const rolUsuario = (u.rol || u.role || 'CLIENTE').toUpperCase();
-    if (rolUsuario === 'VENDEDOR') {
+    if (rolUsuario === 'VENDEDOR' || Boolean(u.historialVendedor)) {
       mostrarAlerta(
         'danger',
-        'No se puede otorgar permiso de Administrador a un Vendedor.'
+        'No se puede otorgar permiso de Administrador a un Vendedor o cuenta con historial de Vendedor.'
       );
       return;
     }
@@ -364,30 +457,31 @@ export default function AdminProducts({
       mostrarAlerta('info', `El usuario "${u.nombre}" ya tiene permisos de Administrador.`);
       return;
     }
+    if (guardando) return;
 
     try {
-      const actualizado = {
-        ...u,
-        role: 'ADMIN',
-        rol: 'ADMIN'
-      };
+      setGuardando(true);
       if (onUpdateUser) {
-        await onUpdateUser(u.id, actualizado);
+        await onUpdateUser(u.id, { role: 'ADMIN', rol: 'ADMIN' });
       }
       mostrarAlerta('success', `¡Permiso de Administrador otorgado a "${u.nombre}"!`);
     } catch (err) {
       mostrarAlerta('danger', obtenerMensajeError(err, 'Error al otorgar permisos de administrador.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
   const handleUserToggleStatus = async (u) => {
+    if (guardando) return;
     const estadoActual = u.activo !== false;
     const nuevoEstado = !estadoActual;
     try {
+      setGuardando(true);
       if (onToggleUserStatus) {
         await onToggleUserStatus(u.id, nuevoEstado);
       } else if (onUpdateUser) {
-        await onUpdateUser(u.id, { ...u, activo: nuevoEstado });
+        await onUpdateUser(u.id, { activo: nuevoEstado });
       }
       mostrarAlerta(
         nuevoEstado ? 'success' : 'warning',
@@ -395,40 +489,39 @@ export default function AdminProducts({
       );
     } catch (err) {
       mostrarAlerta('danger', obtenerMensajeError(err, 'Error al cambiar el estado del usuario.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
   const handleUserDelete = async (u) => {
+    if (guardando) return;
     if (window.confirm(`¿Eliminar al usuario "${u.nombre}" (${u.email})?`)) {
       try {
+        setGuardando(true);
         if (onDeleteUser) await onDeleteUser(u.id);
         mostrarAlerta('warning', `Usuario "${u.nombre}" eliminado.`);
       } catch (err) {
         mostrarAlerta('danger', obtenerMensajeError(err, 'Error al eliminar usuario.'));
+      } finally {
+        setGuardando(false);
       }
     }
   };
 
   // ==========================================
-  // 4. ESTADO Y LÓGICA CRUD VENTAS (:8084)
+  // 4. ESTADO Y LÓGICA VENTAS (ms-ventas :8084)
   // ==========================================
   const handleOrderStatusChange = async (id, nuevoEstado) => {
+    if (guardando) return;
     try {
+      setGuardando(true);
       if (onUpdateOrderStatus) await onUpdateOrderStatus(id, nuevoEstado);
       mostrarAlerta('success', `Orden #${id} actualizada a estado: ${nuevoEstado}`);
     } catch (err) {
-      mostrarAlerta('danger', err?.response?.data?.error || 'Error al actualizar estado de la orden.');
-    }
-  };
-
-  const handleOrderDelete = async (id) => {
-    if (window.confirm(`¿Eliminar el registro de la orden #${id}?`)) {
-      try {
-        if (onDeleteOrder) await onDeleteOrder(id);
-        mostrarAlerta('warning', `Orden #${id} eliminada.`);
-      } catch (err) {
-        mostrarAlerta('danger', err?.response?.data?.error || 'Error al eliminar la orden.');
-      }
+      mostrarAlerta('danger', obtenerMensajeError(err, 'Error al actualizar estado de la orden.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -444,11 +537,13 @@ export default function AdminProducts({
 
   const handleRepSubmit = async (e) => {
     e.preventDefault();
+    if (guardando) return;
     if (!repForm.titulo.trim()) {
       mostrarAlerta('danger', 'El título del reporte es obligatorio.');
       return;
     }
     try {
+      setGuardando(true);
       if (repEditId) {
         if (onUpdateReport) await onUpdateReport(repEditId, repForm);
         mostrarAlerta('success', `Reporte "${repForm.titulo}" actualizado.`);
@@ -463,18 +558,48 @@ export default function AdminProducts({
         observaciones: ''
       });
     } catch (err) {
-      mostrarAlerta('danger', err?.response?.data?.error || 'Error al guardar el reporte.');
+      mostrarAlerta('danger', obtenerMensajeError(err, 'Error al guardar el reporte.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
   const handleRepDelete = async (rep) => {
+    if (guardando) return;
     if (window.confirm(`¿Eliminar el reporte "${rep.titulo}"?`)) {
       try {
+        setGuardando(true);
         if (onDeleteReport) await onDeleteReport(rep.id);
         mostrarAlerta('warning', `Reporte "${rep.titulo}" eliminado.`);
       } catch (err) {
-        mostrarAlerta('danger', err?.response?.data?.error || 'Error al eliminar el reporte.');
+        mostrarAlerta('danger', obtenerMensajeError(err, 'Error al eliminar el reporte.'));
+      } finally {
+        setGuardando(false);
       }
+    }
+  };
+
+  const handleProductReportStatus = async (id, estado) => {
+    if (!onUpdateProductReportStatus || guardando) return;
+    try {
+      setGuardando(true);
+      await onUpdateProductReportStatus(id, estado);
+    } catch (err) {
+      mostrarAlerta('danger', obtenerMensajeError(err, 'Error al actualizar el estado del reporte de fruta.'));
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const handleProductReportDelete = async (id) => {
+    if (!onDeleteProductReport || guardando) return;
+    try {
+      setGuardando(true);
+      await onDeleteProductReport(id);
+    } catch (err) {
+      mostrarAlerta('danger', obtenerMensajeError(err, 'Error al eliminar el reporte de fruta.'));
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -486,8 +611,8 @@ export default function AdminProducts({
     }).format(monto || 0);
   };
 
-  // Filtrado reactivo de productos en la tabla
-  const productosFiltrados = productos.filter(p => {
+  // Filtrado reactivo de productos en la tabla (aislado por vendedor si aplica)
+  const productosFiltrados = productosDelPanel.filter(p => {
     const matchCat =
       filtroCategoria === 'Todas' ||
       normalizarTexto(p.categoria) === normalizarTexto(filtroCategoria);
@@ -500,7 +625,7 @@ export default function AdminProducts({
   });
 
   // Cálculo reactivo de Estadísticas Detalladas (Ventas + Visualizaciones + Conversión)
-  const statsVentas = calcularEstadisticasDetalladas({ productos, ordenes, dashboardStats });
+  const statsVentas = calcularEstadisticasDetalladas({ productos: productosDelPanel, ordenes, dashboardStats });
 
   const dispararDescargaArchivo = (contenido, mimeType, nombreArchivo) => {
     const blob = new Blob([contenido], { type: mimeType });
@@ -581,7 +706,8 @@ export default function AdminProducts({
           {esAdmin && (
             <button
               className="btn btn-outline-secondary btn-sm"
-              onClick={onResetDefaults}
+              onClick={handleResetClick}
+              disabled={guardando}
               title="Restablecer los 8 productos originales"
               data-testid="btn-reset-defaults"
             >
@@ -598,7 +724,7 @@ export default function AdminProducts({
         </div>
       </div>
 
-      {/* Pestañas de navegación según rol (Admin ve todas; Vendedor ve Productos, Ventas y Estadísticas/Reportes) */}
+      {/* Pestañas de navegación según rol (ADMIN: Productos, Categorías, Usuarios, Moderación Reportes; VENDEDOR: Productos, Ventas, Reportes) */}
       <ul className="nav nav-pills gap-2 mb-4 bg-light p-2 rounded-3 border" data-testid="admin-tabs">
         <li className="nav-item">
           <button
@@ -607,7 +733,7 @@ export default function AdminProducts({
             onClick={() => setTabActiva('productos')}
             data-testid="tab-productos"
           >
-            <i className="bi bi-box-seam me-1"></i> Productos ({productos.length})
+            <i className="bi bi-box-seam me-1"></i> Productos ({productosDelPanel.length})
           </button>
         </li>
         {esAdmin && (
@@ -634,16 +760,18 @@ export default function AdminProducts({
             </button>
           </li>
         )}
-        <li className="nav-item">
-          <button
-            type="button"
-            className={`nav-link btn-sm fw-semibold ${tabActiva === 'ventas' ? 'active bg-success text-white' : 'text-dark'}`}
-            onClick={() => setTabActiva('ventas')}
-            data-testid="tab-ventas"
-          >
-            <i className="bi bi-graph-up-arrow me-1"></i> {esVendedor ? `Mis Ventas y Estadísticas (${ordenes.length})` : `Ventas / Órdenes (${ordenes.length})`}
-          </button>
-        </li>
+        {esVendedor && (
+          <li className="nav-item">
+            <button
+              type="button"
+              className={`nav-link btn-sm fw-semibold ${tabActiva === 'ventas' ? 'active bg-success text-white' : 'text-dark'}`}
+              onClick={() => setTabActiva('ventas')}
+              data-testid="tab-ventas"
+            >
+              <i className="bi bi-graph-up-arrow me-1"></i> Mis Ventas y Estadísticas ({ordenes.length})
+            </button>
+          </li>
+        )}
         <li className="nav-item">
           <button
             type="button"
@@ -651,7 +779,7 @@ export default function AdminProducts({
             onClick={() => setTabActiva('reportes')}
             data-testid="tab-reportes"
           >
-            <i className="bi bi-bar-chart-line me-1"></i> Reportes ({reportes.length + reportesProductos.length})
+            <i className="bi bi-bar-chart-line me-1"></i> Reportes ({esVendedor ? reportes.length + reportesProductos.length : reportesProductos.length})
           </button>
         </li>
       </ul>
@@ -899,6 +1027,7 @@ export default function AdminProducts({
                   <button 
                     type="submit" 
                     className="btn btn-success px-4 fw-semibold shadow-sm"
+                    disabled={guardando}
                     data-testid="btn-submit-product"
                   >
                     {modoEdicion ? 'Actualizar Producto' : 'Guardar Nuevo Producto'}
@@ -914,7 +1043,7 @@ export default function AdminProducts({
               <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-3">
                 <div>
                   <h5 className="card-title fw-bold text-dark mb-1">Inventario Actual de Productos</h5>
-                  <p className="text-muted small mb-0">Total: <strong>{productosFiltrados.length}</strong> de {productos.length} productos registrados</p>
+                  <p className="text-muted small mb-0">Total: <strong>{productosFiltrados.length}</strong> de {productosDelPanel.length} productos registrados</p>
                 </div>
 
                 <div className="d-flex flex-column flex-sm-row gap-2" style={{ maxWidth: '450px', width: '100%' }}>
@@ -1028,7 +1157,7 @@ export default function AdminProducts({
       {/* ================================================================= */}
       {/* TAB 2: CRUD DE CATEGORÍAS (ms-categorias :8082)                   */}
       {/* ================================================================= */}
-      {tabActiva === 'categorias' && (
+      {esAdmin && tabActiva === 'categorias' && (
         <div className="row g-4" data-testid="admin-categorias-section">
           <div className="col-12 col-lg-4">
             <div className="card shadow-sm border-0">
@@ -1062,7 +1191,7 @@ export default function AdminProducts({
                     ></textarea>
                   </div>
                   <div className="d-flex gap-2">
-                    <button type="submit" className="btn btn-success w-100 fw-semibold" data-testid="btn-submit-category">
+                    <button type="submit" className="btn btn-success w-100 fw-semibold" disabled={guardando} data-testid="btn-submit-category">
                       {catEditId ? 'Actualizar Categoría' : 'Crear Categoría'}
                     </button>
                     {catEditId && (
@@ -1210,15 +1339,24 @@ export default function AdminProducts({
                         className="form-select form-select-sm"
                         value={userForm.role}
                         onChange={e => setUserForm(prev => ({ ...prev, role: e.target.value }))}
+                        disabled={Boolean(userEditId && (userOriginalRole || '').toUpperCase() === 'VENDEDOR')}
                         data-testid="select-user-role"
                       >
                         <option value="CLIENTE">Cliente (CLIENTE)</option>
-                        <option value="VENDEDOR">Vendedor (VENDEDOR)</option>
+                        {userEditId && (userOriginalRole || '').toUpperCase() === 'VENDEDOR' && (
+                          <option value="VENDEDOR">Vendedor (VENDEDOR)</option>
+                        )}
                         <option
                           value="ADMIN"
-                          disabled={Boolean(userEditId && (userOriginalRole || '').toUpperCase() === 'VENDEDOR')}
+                          disabled={Boolean(
+                            userEditId &&
+                              ((userOriginalRole || '').toUpperCase() === 'VENDEDOR' ||
+                                userOriginalHistorialVendedor)
+                          )}
                         >
-                          {userEditId && (userOriginalRole || '').toUpperCase() === 'VENDEDOR'
+                          {userEditId &&
+                          ((userOriginalRole || '').toUpperCase() === 'VENDEDOR' ||
+                            userOriginalHistorialVendedor)
                             ? 'Administrador (No permitido para Vendedor)'
                             : 'Administrador (ADMIN)'}
                         </option>
@@ -1267,6 +1405,7 @@ export default function AdminProducts({
                     <button
                       type="submit"
                       className="btn btn-success btn-sm w-100 fw-semibold"
+                      disabled={guardando}
                       data-testid="btn-submit-user"
                     >
                       {userEditId ? 'Actualizar Usuario' : 'Guardar Usuario'}
@@ -1278,6 +1417,7 @@ export default function AdminProducts({
                         onClick={() => {
                           setUserEditId(null);
                           setUserOriginalRole(null);
+                          setUserOriginalHistorialVendedor(false);
                           setUserForm({
                             nombre: '',
                             email: '',
@@ -1325,6 +1465,7 @@ export default function AdminProducts({
                       ) : (
                         usuarios.map(u => {
                           const rolU = (u.rol || u.role || 'CLIENTE').toUpperCase();
+                          const tieneHistorialVendedor = rolU === 'VENDEDOR' || Boolean(u.historialVendedor);
                           const estaActivo = u.activo !== false;
                           const badgeClass =
                             rolU === 'ADMIN'
@@ -1354,7 +1495,7 @@ export default function AdminProducts({
                                 </span>
                               </td>
                               <td className="text-center">
-                                {rolU === 'CLIENTE' && (
+                                {rolU === 'CLIENTE' && !tieneHistorialVendedor && (
                                   <button
                                     type="button"
                                     className="btn btn-outline-success btn-sm"
@@ -1365,13 +1506,16 @@ export default function AdminProducts({
                                     <i className="bi bi-shield-check me-1"></i> Dar ADMIN
                                   </button>
                                 )}
-                                {rolU === 'VENDEDOR' && (
+                                {tieneHistorialVendedor && (
                                   <span
                                     className="badge bg-secondary-subtle text-secondary border"
                                     title="Los vendedores no pueden recibir permiso ADMIN"
                                     data-testid={`badge-no-admin-${u.id}`}
                                   >
-                                    <i className="bi bi-slash-circle me-1"></i> No elegible (VENDEDOR)
+                                    <i className="bi bi-slash-circle me-1"></i>{' '}
+                                    {rolU === 'VENDEDOR'
+                                      ? 'No elegible (VENDEDOR)'
+                                      : 'No elegible (Historial VENDEDOR)'}
                                   </span>
                                 )}
                                 {rolU === 'ADMIN' && (
@@ -1397,6 +1541,7 @@ export default function AdminProducts({
                                     onClick={() => {
                                       setUserEditId(u.id);
                                       setUserOriginalRole(rolU);
+                                      setUserOriginalHistorialVendedor(Boolean(u.historialVendedor));
                                       setUserForm({
                                         nombre: u.nombre || '',
                                         email: u.email || '',
@@ -1439,7 +1584,7 @@ export default function AdminProducts({
       {/* ================================================================= */}
       {/* TAB 4: CRUD DE VENTAS / ÓRDENES Y ESTADÍSTICAS (ms-ventas :8084)  */}
       {/* ================================================================= */}
-      {tabActiva === 'ventas' && (
+      {esVendedor && tabActiva === 'ventas' && (
         <div data-testid="admin-ventas-section">
           {/* Encabezado y descarga de estadísticas detalladas */}
           <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
@@ -1588,74 +1733,74 @@ export default function AdminProducts({
                       <th>Productos</th>
                       <th className="text-end">Total</th>
                       <th>Estado</th>
-                      <th className="text-center">Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
                     {ordenes.length === 0 ? (
                       <tr>
-                        <td colSpan="7" className="text-center text-muted py-4">
+                        <td colSpan="6" className="text-center text-muted py-4">
                           No hay órdenes registradas todavía. Realiza una compra desde el Carrito para generar una orden.
                         </td>
                       </tr>
                     ) : (
-                      ordenes.map(ord => (
-                        <tr key={ord.id}>
-                          <td>
-                            <span className="font-monospace fw-bold text-dark">
-                              HH-{String(ord.id).padStart(6, '0')}
-                            </span>
-                          </td>
-                          <td>
-                            <div className="fw-semibold text-dark">{ord.nombreCliente || 'Cliente'}</div>
-                            <small className="text-muted">{ord.emailCliente}</small>
-                          </td>
-                          <td className="small text-muted">
-                            {ord.comunaDestino}, {ord.regionDestino}
-                          </td>
-                          <td className="small">
-                            {(ord.detalles || []).map((d, idx) => (
-                              <div key={idx}>
-                                <span className="badge bg-light text-dark border me-1">{d.cantidad}x</span>
-                                {d.nombreProducto || d.codigoProducto}
+                      ordenes.map(ord => {
+                        const estadoOrden = (ord.estado || 'CONFIRMADA').toUpperCase();
+                        const estadoPropio = (ord.detalles?.[0]?.estadoDetalle || estadoOrden).toUpperCase();
+                        const esTerminal = estadoPropio === 'ENTREGADA' || estadoPropio === 'CANCELADA';
+                        const esParcial = estadoOrden === 'PARCIAL' || estadoPropio !== estadoOrden;
+                        return (
+                          <tr key={ord.id} data-testid={`order-row-${ord.id}`}>
+                            <td>
+                              <span className="font-monospace fw-bold text-dark">
+                                HH-{String(ord.id).padStart(6, '0')}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="fw-semibold text-dark">{ord.nombreCliente || 'Cliente'}</div>
+                              <small className="text-muted">{ord.emailCliente}</small>
+                            </td>
+                            <td className="small text-muted">
+                              {ord.comunaDestino}, {ord.regionDestino}
+                            </td>
+                            <td className="small">
+                              {(ord.detalles || []).map((d, idx) => (
+                                <div key={idx}>
+                                  <span className="badge bg-light text-dark border me-1">{d.cantidad}x</span>
+                                  {d.nombreProducto || d.codigoProducto}
+                                </div>
+                              ))}
+                            </td>
+                            <td className="text-end fw-bold text-success">
+                              {formatearDinero(ord.total)}
+                            </td>
+                            <td>
+                              <div className="d-flex flex-column gap-1">
+                                <select
+                                  className="form-select form-select-sm"
+                                  value={estadoPropio}
+                                  disabled={guardando || esTerminal}
+                                  onChange={e => handleOrderStatusChange(ord.id, e.target.value)}
+                                  data-testid={`select-order-status-${ord.id}`}
+                                >
+                                  <option value="CONFIRMADA">CONFIRMADA</option>
+                                  <option value="PREPARANDO">PREPARANDO</option>
+                                  <option value="ENVIADA">ENVIADA</option>
+                                  <option value="ENTREGADA">ENTREGADA</option>
+                                  <option value="CANCELADA">CANCELADA</option>
+                                </select>
+                                {esParcial && (
+                                  <span
+                                    className="badge bg-warning-subtle text-warning-emphasis border"
+                                    data-testid={`order-partial-badge-${ord.id}`}
+                                  >
+                                    Global: {estadoOrden} (PARCIAL)
+                                  </span>
+                                )}
                               </div>
-                            ))}
-                          </td>
-                          <td className="text-end fw-bold text-success">
-                            {formatearDinero(ord.total)}
-                          </td>
-                          <td>
-                            {esAdmin ? (
-                              <select
-                                className="form-select form-select-sm"
-                                value={ord.estado || 'CONFIRMADA'}
-                                onChange={e => handleOrderStatusChange(ord.id, e.target.value)}
-                              >
-                                <option value="CONFIRMADA">CONFIRMADA</option>
-                                <option value="EN PREPARACIÓN">EN PREPARACIÓN</option>
-                                <option value="EN CAMINO">EN CAMINO</option>
-                                <option value="ENTREGADA">ENTREGADA</option>
-                                <option value="CANCELADA">CANCELADA</option>
-                              </select>
-                            ) : (
-                              <span className="badge bg-light text-dark border">{ord.estado || 'CONFIRMADA'}</span>
-                            )}
-                          </td>
-                          <td className="text-center">
-                            {esAdmin ? (
-                              <button
-                                className="btn btn-outline-danger btn-sm"
-                                onClick={() => handleOrderDelete(ord.id)}
-                                title="Eliminar orden"
-                              >
-                                <i className="bi bi-trash"></i>
-                              </button>
-                            ) : (
-                              <span className="text-muted small">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1670,195 +1815,199 @@ export default function AdminProducts({
       {/* ================================================================= */}
       {tabActiva === 'reportes' && (
         <div data-testid="admin-reportes-section">
-          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <span className="fw-semibold text-muted small">
-              Exporta las estadísticas consolidadas con detalle por producto y visualizaciones:
-            </span>
-            <div className="d-flex gap-2">
-              <button
-                type="button"
-                className="btn btn-success btn-sm fw-semibold"
-                onClick={descargarEstadisticasCsv}
-                data-testid="btn-report-download-csv"
-              >
-                <i className="bi bi-file-earmark-spreadsheet me-1"></i> Descargar Estadísticas (CSV)
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline-dark btn-sm fw-semibold"
-                onClick={descargarEstadisticasJson}
-                data-testid="btn-report-download-json"
-              >
-                <i className="bi bi-filetype-json me-1"></i> Descargar Detalle (JSON)
-              </button>
-            </div>
-          </div>
-          {/* Métricas en vivo consolidadas */}
-          <div className="row g-3 mb-4">
-            <div className="col-12 col-md-3">
-              <div className="card border-0 shadow-sm bg-success text-white">
-                <div className="card-body">
-                  <div className="small text-white-50">Ingresos Totales Consolidados</div>
-                  <div className="h3 fw-bold mb-0">{formatearDinero(statsVentas.totalIngresos)}</div>
+          {esVendedor && (
+            <>
+              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <span className="fw-semibold text-muted small">
+                  Exporta las estadísticas consolidadas con detalle por producto y visualizaciones:
+                </span>
+                <div className="d-flex gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-success btn-sm fw-semibold"
+                    onClick={descargarEstadisticasCsv}
+                    data-testid="btn-report-download-csv"
+                  >
+                    <i className="bi bi-file-earmark-spreadsheet me-1"></i> Descargar Estadísticas (CSV)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline-dark btn-sm fw-semibold"
+                    onClick={descargarEstadisticasJson}
+                    data-testid="btn-report-download-json"
+                  >
+                    <i className="bi bi-filetype-json me-1"></i> Descargar Detalle (JSON)
+                  </button>
                 </div>
               </div>
-            </div>
-            <div className="col-12 col-md-3">
-              <div className="card border-0 shadow-sm">
-                <div className="card-body">
-                  <div className="small text-muted">Total Órdenes Procesadas</div>
-                  <div className="h3 fw-bold text-dark mb-0">{statsVentas.totalOrdenes}</div>
-                </div>
-              </div>
-            </div>
-            <div className="col-12 col-md-3">
-              <div className="card border-0 shadow-sm">
-                <div className="card-body">
-                  <div className="small text-muted">Unidades Agrícolas Vendidas</div>
-                  <div className="h3 fw-bold text-success mb-0">{statsVentas.totalUnidadesVendidas}</div>
-                </div>
-              </div>
-            </div>
-            <div className="col-12 col-md-3">
-              <div className="card border-0 shadow-sm bg-info-subtle">
-                <div className="card-body">
-                  <div className="small text-info-emphasis">Visualizaciones Totales</div>
-                  <div className="h3 fw-bold text-info-emphasis mb-0">{statsVentas.totalVisualizaciones}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="row g-4">
-            <div className="col-12 col-lg-4">
-              <div className="card shadow-sm border-0">
-                <div className="card-header bg-success text-white py-3">
-                  <h5 className="card-title h6 mb-0 fw-bold">
-                    {repEditId ? 'Editar Reporte' : 'Generar Reporte (ms-reportes :8085)'}
-                  </h5>
-                </div>
-                <div className="card-body">
-                  <form onSubmit={handleRepSubmit}>
-                    <div className="mb-3">
-                      <label className="form-label small fw-semibold">Título del Reporte *</label>
-                      <input
-                        type="text"
-                        className="form-control"
-                        placeholder="Ej: Cierre Mensual HuertoHogar"
-                        value={repForm.titulo}
-                        onChange={e => setRepForm(prev => ({ ...prev, titulo: e.target.value }))}
-                      />
+              {/* Métricas en vivo consolidadas */}
+              <div className="row g-3 mb-4">
+                <div className="col-12 col-md-3">
+                  <div className="card border-0 shadow-sm bg-success text-white">
+                    <div className="card-body">
+                      <div className="small text-white-50">Ingresos Totales Consolidados</div>
+                      <div className="h3 fw-bold mb-0">{formatearDinero(statsVentas.totalIngresos)}</div>
                     </div>
-                    <div className="mb-3">
-                      <label className="form-label small fw-semibold">Período</label>
-                      <input
-                        type="text"
-                        className="form-control"
-                        placeholder="Ej: 2026-11"
-                        value={repForm.periodo}
-                        onChange={e => setRepForm(prev => ({ ...prev, periodo: e.target.value }))}
-                      />
-                    </div>
-                    <div className="mb-3">
-                      <label className="form-label small fw-semibold">Observaciones</label>
-                      <textarea
-                        className="form-control"
-                        rows="3"
-                        placeholder="Notas de auditoría o inventario..."
-                        value={repForm.observaciones}
-                        onChange={e => setRepForm(prev => ({ ...prev, observaciones: e.target.value }))}
-                      ></textarea>
-                    </div>
-                    <div className="d-flex gap-2">
-                      <button type="submit" className="btn btn-success w-100 fw-semibold">
-                        {repEditId ? 'Actualizar Reporte' : 'Generar y Guardar Reporte'}
-                      </button>
-                      {repEditId && (
-                        <button
-                          type="button"
-                          className="btn btn-outline-secondary"
-                          onClick={() => {
-                            setRepEditId(null);
-                            setRepForm({ titulo: '', periodo: new Date().toISOString().slice(0, 10), observaciones: '' });
-                          }}
-                        >
-                          Cancelar
-                        </button>
-                      )}
-                    </div>
-                  </form>
+                  </div>
                 </div>
-              </div>
-            </div>
-
-            <div className="col-12 col-lg-8">
-              <div className="card shadow-sm border-0">
-                <div className="card-body">
-                  <h5 className="card-title fw-bold mb-3">Reportes Generados ({reportes.length})</h5>
-                  <div className="table-responsive">
-                    <table className="table table-hover align-middle mb-0">
-                      <thead className="table-light">
-                        <tr>
-                          <th>ID</th>
-                          <th>Título / Período</th>
-                          <th className="text-end">Ingresos</th>
-                          <th className="text-center">Órdenes</th>
-                          <th>Top Producto</th>
-                          <th className="text-center">Acciones</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {reportes.length === 0 ? (
-                          <tr>
-                            <td colSpan="6" className="text-center text-muted py-4">
-                              No hay reportes generados. Crea uno con el formulario para consolidar las ventas.
-                            </td>
-                          </tr>
-                        ) : (
-                          reportes.map(rep => (
-                            <tr key={rep.id}>
-                              <td><span className="badge bg-light text-dark border">#{rep.id}</span></td>
-                              <td>
-                                <div className="fw-semibold text-dark">{rep.titulo}</div>
-                                <small className="text-muted">Período: {rep.periodo}</small>
-                                {rep.observaciones && <div className="small text-secondary fst-italic">{rep.observaciones}</div>}
-                              </td>
-                              <td className="text-end fw-bold text-success">{formatearDinero(rep.totalIngresos)}</td>
-                              <td className="text-center">{rep.totalOrdenes}</td>
-                              <td className="small">{rep.productoMasVendido}</td>
-                              <td className="text-center">
-                                <div className="btn-group btn-group-sm">
-                                  <button
-                                    className="btn btn-outline-primary"
-                                    onClick={() => {
-                                      setRepEditId(rep.id);
-                                      setRepForm({
-                                        titulo: rep.titulo || '',
-                                        periodo: rep.periodo || '',
-                                        observaciones: rep.observaciones || ''
-                                      });
-                                    }}
-                                  >
-                                    <i className="bi bi-pencil"></i>
-                                  </button>
-                                  <button
-                                    className="btn btn-outline-danger"
-                                    onClick={() => handleRepDelete(rep)}
-                                  >
-                                    <i className="bi bi-trash"></i>
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                <div className="col-12 col-md-3">
+                  <div className="card border-0 shadow-sm">
+                    <div className="card-body">
+                      <div className="small text-muted">Total Órdenes Procesadas</div>
+                      <div className="h3 fw-bold text-dark mb-0">{statsVentas.totalOrdenes}</div>
+                    </div>
+                  </div>
+                </div>
+                <div className="col-12 col-md-3">
+                  <div className="card border-0 shadow-sm">
+                    <div className="card-body">
+                      <div className="small text-muted">Unidades Agrícolas Vendidas</div>
+                      <div className="h3 fw-bold text-success mb-0">{statsVentas.totalUnidadesVendidas}</div>
+                    </div>
+                  </div>
+                </div>
+                <div className="col-12 col-md-3">
+                  <div className="card border-0 shadow-sm bg-info-subtle">
+                    <div className="card-body">
+                      <div className="small text-info-emphasis">Visualizaciones Totales</div>
+                      <div className="h3 fw-bold text-info-emphasis mb-0">{statsVentas.totalVisualizaciones}</div>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
+
+              <div className="row g-4">
+                <div className="col-12 col-lg-4">
+                  <div className="card shadow-sm border-0">
+                    <div className="card-header bg-success text-white py-3">
+                      <h5 className="card-title h6 mb-0 fw-bold">
+                        {repEditId ? 'Editar Reporte' : 'Generar Reporte (ms-reportes :8085)'}
+                      </h5>
+                    </div>
+                    <div className="card-body">
+                      <form onSubmit={handleRepSubmit}>
+                        <div className="mb-3">
+                          <label className="form-label small fw-semibold">Título del Reporte *</label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="Ej: Cierre Mensual HuertoHogar"
+                            value={repForm.titulo}
+                            onChange={e => setRepForm(prev => ({ ...prev, titulo: e.target.value }))}
+                          />
+                        </div>
+                        <div className="mb-3">
+                          <label className="form-label small fw-semibold">Período</label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="Ej: 2026-11"
+                            value={repForm.periodo}
+                            onChange={e => setRepForm(prev => ({ ...prev, periodo: e.target.value }))}
+                          />
+                        </div>
+                        <div className="mb-3">
+                          <label className="form-label small fw-semibold">Observaciones</label>
+                          <textarea
+                            className="form-control"
+                            rows="3"
+                            placeholder="Notas de auditoría o inventario..."
+                            value={repForm.observaciones}
+                            onChange={e => setRepForm(prev => ({ ...prev, observaciones: e.target.value }))}
+                          ></textarea>
+                        </div>
+                        <div className="d-flex gap-2">
+                          <button type="submit" className="btn btn-success w-100 fw-semibold" disabled={guardando}>
+                            {repEditId ? 'Actualizar Reporte' : 'Generar y Guardar Reporte'}
+                          </button>
+                          {repEditId && (
+                            <button
+                              type="button"
+                              className="btn btn-outline-secondary"
+                              onClick={() => {
+                                setRepEditId(null);
+                                setRepForm({ titulo: '', periodo: new Date().toISOString().slice(0, 10), observaciones: '' });
+                              }}
+                            >
+                              Cancelar
+                            </button>
+                          )}
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="col-12 col-lg-8">
+                  <div className="card shadow-sm border-0">
+                    <div className="card-body">
+                      <h5 className="card-title fw-bold mb-3">Reportes Generados ({reportes.length})</h5>
+                      <div className="table-responsive">
+                        <table className="table table-hover align-middle mb-0">
+                          <thead className="table-light">
+                            <tr>
+                              <th>ID</th>
+                              <th>Título / Período</th>
+                              <th className="text-end">Ingresos</th>
+                              <th className="text-center">Órdenes</th>
+                              <th>Top Producto</th>
+                              <th className="text-center">Acciones</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {reportes.length === 0 ? (
+                              <tr>
+                                <td colSpan="6" className="text-center text-muted py-4">
+                                  No hay reportes generados. Crea uno con el formulario para consolidar las ventas.
+                                </td>
+                              </tr>
+                            ) : (
+                              reportes.map(rep => (
+                                <tr key={rep.id}>
+                                  <td><span className="badge bg-light text-dark border">#{rep.id}</span></td>
+                                  <td>
+                                    <div className="fw-semibold text-dark">{rep.titulo}</div>
+                                    <small className="text-muted">Período: {rep.periodo}</small>
+                                    {rep.observaciones && <div className="small text-secondary fst-italic">{rep.observaciones}</div>}
+                                  </td>
+                                  <td className="text-end fw-bold text-success">{formatearDinero(rep.totalIngresos)}</td>
+                                  <td className="text-center">{rep.totalOrdenes}</td>
+                                  <td className="small">{rep.productoMasVendido}</td>
+                                  <td className="text-center">
+                                    <div className="btn-group btn-group-sm">
+                                      <button
+                                        className="btn btn-outline-primary"
+                                        onClick={() => {
+                                          setRepEditId(rep.id);
+                                          setRepForm({
+                                            titulo: rep.titulo || '',
+                                            periodo: rep.periodo || '',
+                                            observaciones: rep.observaciones || ''
+                                          });
+                                        }}
+                                      >
+                                        <i className="bi bi-pencil"></i>
+                                      </button>
+                                      <button
+                                        className="btn btn-outline-danger"
+                                        onClick={() => handleRepDelete(rep)}
+                                      >
+                                        <i className="bi bi-trash"></i>
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Reportes de frutas / productos en mal estado */}
           <div className="card shadow-sm border-0 mt-4">
@@ -1929,7 +2078,8 @@ export default function AdminProducts({
                                       type="button"
                                       className="btn btn-outline-success"
                                       title="Marcar como resuelto"
-                                      onClick={() => onUpdateProductReportStatus && onUpdateProductReportStatus(rep.id, 'RESUELTO')}
+                                      disabled={guardando}
+                                      onClick={() => handleProductReportStatus(rep.id, 'RESUELTO')}
                                       data-testid={`btn-resolve-product-report-${rep.id}`}
                                     >
                                       <i className="bi bi-check2-circle"></i>
@@ -1940,7 +2090,8 @@ export default function AdminProducts({
                                       type="button"
                                       className="btn btn-outline-info"
                                       title="Marcar en revision"
-                                      onClick={() => onUpdateProductReportStatus && onUpdateProductReportStatus(rep.id, 'EN_REVISION')}
+                                      disabled={guardando}
+                                      onClick={() => handleProductReportStatus(rep.id, 'EN_REVISION')}
                                       data-testid={`btn-review-product-report-${rep.id}`}
                                     >
                                       <i className="bi bi-eye"></i>
@@ -1950,7 +2101,8 @@ export default function AdminProducts({
                                     type="button"
                                     className="btn btn-outline-danger"
                                     title="Eliminar reporte"
-                                    onClick={() => onDeleteProductReport && onDeleteProductReport(rep.id)}
+                                    disabled={guardando}
+                                    onClick={() => handleProductReportDelete(rep.id)}
                                     data-testid={`btn-delete-product-report-${rep.id}`}
                                   >
                                     <i className="bi bi-trash"></i>

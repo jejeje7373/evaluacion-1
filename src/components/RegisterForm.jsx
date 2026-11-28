@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { REGIONES_CHILE } from '../data/regiones.js';
 import { registrarUsuario, obtenerMensajeError } from '../services/api.js';
 
@@ -24,6 +24,18 @@ export default function RegisterForm({ onRegisterSuccess, onSwitchToLogin, onReg
   const [mensajeExito, setMensajeExito] = useState('');
   const [errorServidor, setErrorServidor] = useState('');
   const [cargando, setCargando] = useState(false);
+  const redirectTimerRef = useRef(null);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+      submittingRef.current = false;
+    };
+  }, []);
 
   // Lista reactiva de comunas según la región elegida
   const comunasDisponibles = formData.region && REGIONES_CHILE[formData.region] 
@@ -89,6 +101,9 @@ export default function RegisterForm({ onRegisterSuccess, onSwitchToLogin, onReg
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (cargando || submittingRef.current) {
+      return;
+    }
     setErrorServidor('');
     if (!validar()) {
       return;
@@ -97,7 +112,7 @@ export default function RegisterForm({ onRegisterSuccess, onSwitchToLogin, onReg
     const rolElegido = (formData.rol || 'CLIENTE').toUpperCase() === 'VENDEDOR' ? 'VENDEDOR' : 'CLIENTE';
     const nuevoUsuario = {
       nombre: formData.nombre.trim(),
-      email: formData.email.trim(),
+      email: formData.email.trim().toLowerCase(),
       password: formData.password,
       region: formData.region,
       comuna: formData.comuna,
@@ -107,19 +122,26 @@ export default function RegisterForm({ onRegisterSuccess, onSwitchToLogin, onReg
     };
 
     try {
+      submittingRef.current = true;
       setCargando(true);
       const registerFn = onRegister || registrarUsuario;
       const resultado = await registerFn(nuevoUsuario);
       const usuarioCreado = resultado?.user || resultado;
       setMensajeExito('¡Registro exitoso! Cuenta guardada en la base de datos.');
-      setTimeout(() => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+      redirectTimerRef.current = setTimeout(() => {
+        redirectTimerRef.current = null;
+        submittingRef.current = false;
+        setCargando(false);
         if (onRegisterSuccess) {
           onRegisterSuccess(usuarioCreado, resultado?.token || '');
         }
       }, 600);
     } catch (err) {
+      submittingRef.current = false;
       setErrorServidor(obtenerMensajeError(err, 'Error al registrar el usuario en el servidor.'));
-    } finally {
       setCargando(false);
     }
   };
@@ -335,8 +357,14 @@ export default function RegisterForm({ onRegisterSuccess, onSwitchToLogin, onReg
               <div className="text-center pt-3 border-top">
                 <span className="small text-muted me-2">¿Ya tienes cuenta?</span>
                 <button 
+                  type="button"
                   className="btn btn-link btn-sm text-success p-0 fw-semibold text-decoration-none"
-                  onClick={onSwitchToLogin}
+                  disabled={cargando}
+                  onClick={() => {
+                    if (!cargando && onSwitchToLogin) {
+                      onSwitchToLogin();
+                    }
+                  }}
                   data-testid="link-login"
                 >
                   Inicia sesión aquí
