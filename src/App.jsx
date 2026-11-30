@@ -264,6 +264,11 @@ export default function App({ initialView = null, initialUser = null }) {
 
   // --- 1. OPERACIONES CRUD DE PRODUCTOS ---
   const handleAddProduct = async (nuevoProducto) => {
+    if (!esVendedor) {
+      const err = new Error('Solo cuentas de Vendedor pueden publicar nuevos productos.');
+      err.response = { status: 403, data: { error: 'Solo cuentas de Vendedor pueden publicar nuevos productos.' } };
+      throw err;
+    }
     const creado = await crearProducto(nuevoProducto);
     setProductos(prev => [creado, ...prev]);
     showToast(`Producto "${creado.nombre}" creado en la base de datos.`);

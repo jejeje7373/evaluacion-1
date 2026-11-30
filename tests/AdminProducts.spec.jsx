@@ -7,6 +7,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   let container;
   let mockProductos;
   let mockAdminUser;
+  let mockVendedorUser;
   let mockOnAddProduct;
   let mockOnUpdateProduct;
   let mockOnDeleteProduct;
@@ -16,6 +17,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   beforeEach(() => {
     container = setupTestContainer();
     mockAdminUser = { id: 1, nombre: 'Admin', email: 'admin@huertohogar.cl', rol: 'ADMIN' };
+    mockVendedorUser = { id: 8, nombre: 'Matías Rojas', email: 'vendedor@huertohogar.cl', rol: 'VENDEDOR' };
 
     mockProductos = [
       {
@@ -27,7 +29,8 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
         stock: 150,
         atributo: 'Valle del Maule',
         descripcion: 'Manzanas Fuji crujientes y dulces.',
-        imagen: 'assets/img/manzanas.svg'
+        imagen: 'assets/img/manzanas.svg',
+        vendedorEmail: 'vendedor@huertohogar.cl'
       },
       {
         codigo: 'VR001',
@@ -38,7 +41,8 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
         stock: 8,
         atributo: "Región de O'Higgins",
         descripcion: 'Zanahorias frescas sin pesticidas.',
-        imagen: 'assets/img/zanahorias.svg'
+        imagen: 'assets/img/zanahorias.svg',
+        vendedorEmail: 'vendedor@huertohogar.cl'
       }
     ];
 
@@ -78,7 +82,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('2. [CREATE - Validación] Debe exigir campos obligatorios y mostrar errores en el DOM', () => {
     render(
       <AdminProducts 
-        currentUser={mockAdminUser}
+        currentUser={mockVendedorUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -105,7 +109,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('3. [CREATE - Validación] Debe rechazar códigos duplicados', () => {
     render(
       <AdminProducts 
-        currentUser={mockAdminUser}
+        currentUser={mockVendedorUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -130,7 +134,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('4. [CREATE - Éxito] Debe crear un nuevo producto e invocar onAddProduct con sus datos', () => {
     render(
       <AdminProducts 
-        currentUser={mockAdminUser}
+        currentUser={mockVendedorUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -165,7 +169,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
     expect(nuevo.stock).toBe(40);
   });
 
-  it('5. [UPDATE] Debe precargar el formulario al pulsar Editar y guardar con onUpdateProduct', () => {
+  it('5. [UPDATE] Debe ocultar formulario de creación para ADMIN, precargarlo solo al pulsar Editar y guardar con onUpdateProduct', async () => {
     render(
       <AdminProducts 
         currentUser={mockAdminUser}
@@ -178,6 +182,10 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
       />
     );
 
+    // ADMIN no ve el formulario de creación inicialmente
+    expect(container.querySelector('[data-testid="admin-moderation-notice"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="admin-product-form"]')).toBeNull();
+
     // Pulsar Editar en FR001
     const btnEditFR001 = container.querySelector('[data-testid="btn-edit-FR001"]');
     fireClick(btnEditFR001);
@@ -185,6 +193,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
     const inputNombre = container.querySelector('[data-testid="input-nombre"]');
     const inputPrecio = container.querySelector('[data-testid="input-precio"]');
     const form = container.querySelector('[data-testid="admin-product-form"]');
+    expect(form).not.toBeNull();
 
     // Comprobar que los campos se precargaron
     expect(inputNombre.value).toBe('Manzanas Fuji');
@@ -193,11 +202,14 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
     // Modificar precio a 1400
     fireChange(inputPrecio, '1400');
     fireSubmit(form);
+    await new Promise(r => setTimeout(r, 15));
 
     expect(mockOnUpdateProduct).toHaveBeenCalledTimes(1);
     const actualizado = mockOnUpdateProduct.calls.mostRecent().args[0];
     expect(actualizado.codigo).toBe('FR001');
     expect(actualizado.precio).toBe(1400);
+    // Tras guardar, vuelve a ocultarse el formulario para ADMIN
+    expect(container.querySelector('[data-testid="admin-product-form"]')).toBeNull();
   });
 
   it('6. [DELETE] Debe solicitar confirmación y ejecutar onDeleteProduct con el código correspondiente', () => {
@@ -349,7 +361,7 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
   it('11. [VALIDACIÓN 5ª REGIÓN] Debe rechazar orígenes de otra región o país y pedir intentar de nuevo', () => {
     render(
       <AdminProducts 
-        currentUser={mockAdminUser}
+        currentUser={mockVendedorUser}
         productos={mockProductos}
         onAddProduct={mockOnAddProduct}
         onUpdateProduct={mockOnUpdateProduct}
@@ -742,6 +754,32 @@ describe('Componente AdminProducts (CRUD Completo de Productos con Jasmine & Kar
     expect(filaFR001.ingresos).toBe(2400);
     expect(filaVR001.cantidadVendida).toBe(0);
     expect(filaVR001.ingresos).toBe(0);
+  });
+
+  it('20. [ROL ADMIN MODERACIÓN] ADMIN no puede crear productos y solo ve el formulario al editar o cancelar edición de un producto existente', () => {
+    render(
+      <AdminProducts
+        currentUser={mockAdminUser}
+        productos={mockProductos}
+        onAddProduct={mockOnAddProduct}
+        onUpdateProduct={mockOnUpdateProduct}
+        onDeleteProduct={mockOnDeleteProduct}
+        onResetDefaults={mockOnResetDefaults}
+        onExitAdmin={mockOnExitAdmin}
+      />
+    );
+
+    expect(container.querySelector('[data-testid="admin-moderation-notice"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="admin-product-form"]')).toBeNull();
+
+    fireClick(container.querySelector('[data-testid="btn-edit-FR001"]'));
+    expect(container.querySelector('[data-testid="admin-product-form"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="product-form-card"]').textContent).toContain('Moderando Producto');
+
+    fireClick(container.querySelector('[data-testid="btn-cancel-edit"]'));
+    expect(container.querySelector('[data-testid="admin-product-form"]')).toBeNull();
+    expect(container.querySelector('[data-testid="admin-moderation-notice"]')).not.toBeNull();
+    expect(mockOnAddProduct).not.toHaveBeenCalled();
   });
 });
 

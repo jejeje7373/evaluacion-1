@@ -214,6 +214,13 @@ function AdminProductsContent({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!modoEdicion && !esVendedor) {
+      mostrarAlerta(
+        'danger',
+        'Solo los vendedores pueden publicar nuevos productos. Como Administrador puedes editar o retirar productos existentes.'
+      );
+      return;
+    }
     if (guardando || !validarFormulario()) return;
 
     const productoPayload = {
@@ -808,11 +815,31 @@ function AdminProductsContent({
       {/* ================================================================= */}
       {tabActiva === 'productos' && (
         <>
+          {esAdmin && !modoEdicion && (
+            <div className="alert alert-info border-0 shadow-sm mb-4" id="admin-form-anchor" data-testid="admin-moderation-notice">
+              <div className="d-flex align-items-start gap-2">
+                <i className="bi bi-shield-check fs-5 text-info-emphasis"></i>
+                <div>
+                  <div className="fw-bold">Modo Supervisión de Catálogo (Administrador)</div>
+                  <div className="small">
+                    Solo las cuentas de <strong>Vendedor</strong> pueden publicar nuevos productos. Como Administrador puedes pulsar{' '}
+                    <strong>Editar</strong> en cualquier producto del inventario para corregir datos que incumplan el reglamento o{' '}
+                    <strong>Borrar</strong> para retirarlo.
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {(esVendedor || modoEdicion) && (
           <div className="card shadow-sm border-0 mb-5" id="admin-form-anchor" data-testid="product-form-card">
             <div className="card-header bg-success text-white py-3 d-flex justify-content-between align-items-center">
               <h5 className="card-title h6 mb-0 fw-bold">
                 {modoEdicion ? (
-                  <span><i className="bi bi-pencil-square me-1"></i> Editando Producto: {formData.codigo}</span>
+                  <span>
+                    <i className="bi bi-pencil-square me-1"></i>{' '}
+                    {esAdmin ? `Moderando Producto (Reglamento): ${formData.codigo}` : `Editando Producto: ${formData.codigo}`}
+                  </span>
                 ) : (
                   <span><i className="bi bi-plus-circle me-1"></i> Crear Nuevo Producto Agrícola (ms-productos :8083)</span>
                 )}
@@ -1036,6 +1063,7 @@ function AdminProductsContent({
               </form>
             </div>
           </div>
+          )}
 
           {/* Listado y Tabla Administrativa (Read) */}
           <div className="card shadow-sm border-0" data-testid="admin-table-card">
